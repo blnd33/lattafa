@@ -22,8 +22,8 @@ class ReportService
             throw AppException::forbidden('reports.view');
         }
         $financial = $actor->can('reports.financial');
-        // the shop's own sales: delegates' (in dollars, as a rule) are kept apart, in the Delegates section
-        $sales = Sale::with('items')->where('status', '!=', 'voided')->where('channel', '!=', 'delegate')->whereBetween('sold_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
+        // the bills that count in the shop's sales, by when they count: a delegate's on the day his money was received
+        $sales = Sale::with('items')->where('status', '!=', 'voided')->whereNotNull('counted_at')->whereBetween('counted_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
         $ids = $sales->pluck('id')->all();
         $returns = SaleReturn::with('items')->whereBetween('occurred_at', [$from, $to])->whereIn('sale_id', $ids)->get();
         $byId = $sales->keyBy('id');
@@ -33,7 +33,7 @@ class ReportService
         foreach ($sales as $s) {
             $revenue += $s->total_iqd;
             $discount += $s->item_discount_iqd + $s->order_discount_iqd + $s->points_redeemed_iqd;
-            $d = Time::at($s->sold_at);
+            $d = Time::at($s->counted_at);
             $dk = $d->format('Y-m-d');
             $days[$dk] = ['day' => $dk, 'count' => ($days[$dk]['count'] ?? 0) + 1, 'revenueIQD' => ($days[$dk]['revenueIQD'] ?? 0) + $s->total_iqd];
             $hr = (int) $d->format('G');

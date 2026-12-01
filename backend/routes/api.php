@@ -286,6 +286,7 @@ Route::middleware(['auth:sanctum', 'device'])->group(function () {
 
     // field sales (delegates)
     Route::get('delegates', [DelegateController::class, 'index']);
+    Route::get('delegates-summary', [DelegateController::class, 'summary']);
     // a delegate's own selling prices: they may set their own, a manager may set anyone's
     Route::get('delegates/{id}/dashboard', [DelegateController::class, 'dashboard']);
     Route::get('delegates/{id}/prices', [DelegateController::class, 'prices']);

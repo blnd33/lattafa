@@ -287,6 +287,8 @@ class SaleService
             'paid_iqd' => $paid, 'change_iqd' => $d['change'], 'due_iqd' => $d['due'], 'points_earned' => $d['points_earned'], 'points_redeemed' => $d['points_redeemed'],
             'exchange_rate' => $d['rate'], 'note' => $d['note'], 'approved_by' => $d['approved_by'], 'device_id' => $d['device_id'],
             'flags' => $flags, 'needs_review' => count($flags) > 0, 'sold_at' => $d['sold_at'],
+            // a shop bill counts in the shop's sales when it is sold; a delegate's only once his money is received
+            'counted_at' => ($d['channel'] ?? 'store') === 'delegate' ? null : $d['sold_at'],
             'currency' => $d['currency'] ?? 'IQD', 'lat' => $d['lat'] ?? null, 'lng' => $d['lng'] ?? null, 'accuracy_m' => $d['accuracy_m'] ?? null,
         ]);
         foreach ($d['items'] as $pos => $it) {
@@ -611,7 +613,7 @@ class SaleService
                 'flags' => [],
             ], allowNegativeStock: true);
 
-            $fresh->update(['corrects_sale_id' => $old->id, 'channel' => $old->channel]);
+            $fresh->update(['corrects_sale_id' => $old->id, 'channel' => $old->channel, 'counted_at' => $old->counted_at]); // counts in the shop when the bill it replaces did
             $old->update(['corrected_by_sale_id' => $fresh->id]);
             $this->audit->log($actor, 'sale.correct', 'sale', $fresh->id, [
                 'was' => $old->number, 'now' => $fresh->number, 'from' => $old->total_iqd, 'to' => $total, 'reason' => $reason,

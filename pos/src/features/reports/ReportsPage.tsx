@@ -14,6 +14,8 @@ import { debtors, endOfDay, lowStock, salesReport, startOfDay, type SalesReport 
 import { listSales } from '@/services/sales'
 import { useUsers } from '@/hooks/queries'
 import { useCan } from '@/hooks/useAuth'
+import { isServer } from '@/services/mode'
+import { DelegatesReport } from './DelegatesReport'
 
 type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom'
 const DAY = 86_400_000
@@ -33,6 +35,10 @@ function rangeFor(p: Preset, from: string, to: string): [number, number] {
 export function ReportsPage() {
   const t = useT()
   const canExport = useCan('reports.export')
+  // delegates' sales are kept apart, in dollars: their own tab, for whoever manages delegates
+  const canDelegates = useCan('delegates.manage') && isServer()
+  const [view, setView] = useState<'shop' | 'delegates'>('shop')
+  const delegatesView = canDelegates && view === 'delegates'
   const [preset, setPreset] = useState<Preset>('7d')
   const [from, setFrom] = useState(toInputDate(Date.now() - 6 * DAY))
   const [to, setTo] = useState(toInputDate(Date.now()))
@@ -53,14 +59,15 @@ export function ReportsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
-      <PageHeader title={t('rep.title')} subtitle={t('rep.subtitle')} actions={canExport && <><Button variant="secondary" size="lg" icon={<Download className="size-5" />} onClick={exportCsv}>{t('rep.export_csv')}</Button><Button variant="secondary" size="lg" icon={<Printer className="size-5" />} disabled={!r} onClick={print}>{t('rep.print')}</Button></>} />
+      <PageHeader title={t('rep.title')} subtitle={t('rep.subtitle')} actions={canExport && !delegatesView && <><Button variant="secondary" size="lg" icon={<Download className="size-5" />} onClick={exportCsv}>{t('rep.export_csv')}</Button><Button variant="secondary" size="lg" icon={<Printer className="size-5" />} disabled={!r} onClick={print}>{t('rep.print')}</Button></>} />
+      {canDelegates && <Segmented value={view} onChange={setView} options={[{ value: 'shop', label: t('rep.tab_shop') }, { value: 'delegates', label: t('rep.tab_delegates') }]} />}
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented value={preset} onChange={setPreset} options={(['today', 'yesterday', '7d', '30d', 'month', 'custom'] as Preset[]).map((p) => ({ value: p, label: t(`rep.range_${p}`) }))} />
         {preset === 'custom' && <><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="num w-40" aria-label={t('rep.from')} /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="num w-40" aria-label={t('rep.to')} /></>}
-        <Select value={userId} onChange={(e) => setUserId(e.target.value)} className="w-48" aria-label={t('sales.cashier')}><option value="">{t('sales.all_cashiers')}</option>{(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>
+        {!delegatesView && <Select value={userId} onChange={(e) => setUserId(e.target.value)} className="w-48" aria-label={t('sales.cashier')}><option value="">{t('sales.all_cashiers')}</option>{(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>}
       </div>
 
-      {isLoading || !r ? <div className="grid place-items-center py-16"><Spinner className="size-9" /></div> : (
+      {delegatesView ? <DelegatesReport from={a} to={b} /> : isLoading || !r ? <div className="grid place-items-center py-16"><Spinner className="size-9" /></div> : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat tone="gold" label={t('rep.net')} value={<Amt n={r.netIQD} />} sub={`${t('rep.gross')}: ${fmt(r.revenueIQD)}`} />

@@ -116,6 +116,12 @@ class AdminPanelTest extends ApiTestCase
         $after = $this->api('GET', 'dashboard?period=today')->json('totals');
         $this->assertSame($khamrah->retail_iqd, $after['refundsIQD']);
         $this->assertSame($revenue - $khamrah->retail_iqd - $khamrah->cost_iqd, $after['profitIQD']);
+
+        // the delegate's money is received: his bill joins today's sales and profit
+        $this->api('POST', "delegates/$ahmed/receive-cash")->assertOk()->assertJsonPath('bills', 1);
+        $got = $this->api('GET', 'dashboard?period=today')->json('totals');
+        $this->assertSame([2, $after['revenueIQD'] + $khamrah->wholesale_iqd], [$got['count'], $got['revenueIQD']]);
+        $this->assertSame($after['profitIQD'] + $khamrah->wholesale_iqd - $khamrah->cost_iqd, $got['profitIQD']);
     }
 
     public function test_a_flagged_sale_is_checked_once_and_leaves_the_list(): void

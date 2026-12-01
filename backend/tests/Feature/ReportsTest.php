@@ -105,7 +105,7 @@ class ReportsTest extends ApiTestCase
         $this->api('PUT', "delegates/$ahmed/commission", ['pct' => 5])->assertOk();
         $c = $this->row($this->report('delegate-commission'), 'delegate', 'Ahmed');
         $this->assertSame([5.0, 0], [(float) $c['rate'], $c['commission']]);
-        DB::table('sales')->where('user_name', 'Till')->update(['user_id' => $ahmed, 'channel' => 'delegate']); // as if Ahmed had sold today's bills
+        DB::table('sales')->where('user_name', 'Till')->update(['user_id' => $ahmed, 'channel' => 'delegate', 'counted_at' => null]); // as if Ahmed had sold today's bills
         $c = $this->row($this->report('delegate-commission'), 'delegate', 'Ahmed');
         $this->assertSame((int) round($c['net'] * 0.05), $c['commission']);
         // those bills are now a delegate's: they leave the shop's reports and show only in the delegate ones
@@ -114,6 +114,10 @@ class ReportsTest extends ApiTestCase
         $this->assertSame(0, collect($this->report('profit-loss')['rows'])->firstWhere('item', 'pl.sales')['amount']);
         $this->assertCount(2, $this->report('delegate-sales')['rows']);
         $this->assertSame(1, $this->row($this->report('slow-movers'), 'sku', $kh->sku)['sold'], 'one stock: their sales still move it');
+        // receiving his money brings them into the shop's sales, today
+        $this->api('POST', "delegates/$ahmed/receive-cash")->assertOk()->assertJsonPath('bills', 2);
+        $this->assertSame(2, $this->report('sales-by-day')['totals']['bills']);
+        $this->assertCount(2, $this->report('delegate-sales')['rows'], 'and they stay in his own report');
         $this->assertSame(1, AuditLog::where('action', 'delegate.commission')->count());
         $this->api('PUT', "delegates/$ahmed/commission", ['pct' => 120])->assertStatus(422);
 

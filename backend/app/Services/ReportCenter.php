@@ -179,12 +179,13 @@ class ReportCenter
     }
 
     /**
-     * The shop's own bills. Delegates' sales (in dollars, as a rule) are kept apart: they show only in the delegate
-     * reports and the Delegates section, never in the shop's takings, profit or days (the owner's decision, 1 December).
+     * The bills that count in the shop's own sales, by when they count (`counted_at`): a shop bill when it is sold, a
+     * delegate's on the day the shop received his money for it. Until then a delegate's bill is only in the delegate
+     * reports and the Delegates section, in dollars (the owner's decision, 1 December).
      */
     private function sales(int $from, int $to)
     {
-        return $this->allSales($from, $to)->where('sales.channel', '!=', 'delegate');
+        return DB::table('sales')->where('sales.status', '!=', 'voided')->whereNotNull('sales.counted_at')->whereBetween('sales.counted_at', [$from, $to]);
     }
 
     /** A delegate's bills only. */
@@ -203,7 +204,7 @@ class ReportCenter
             ->leftJoin('products', 'products.id', '=', 'sale_items.product_id')
             ->select('sale_items.variant_id', 'sale_items.product_id', 'sale_items.name', 'sale_items.brand', 'sale_items.label', 'sale_items.sku',
                 'sale_items.qty', 'sale_items.returned_qty', 'sale_items.line_total_iqd', 'sale_items.unit_cost_iqd', 'sale_items.is_gift',
-                'sales.sold_at', 'sales.user_id', 'products.category', 'products.name as product_name')
+                'sales.sold_at', 'sales.counted_at', 'sales.user_id', 'products.category', 'products.name as product_name')
             ->get()->map(function ($i) {
                 $qty = (int) $i->qty;
                 $net = max(0, $qty - (int) $i->returned_qty);
@@ -218,10 +219,10 @@ class ReportCenter
             });
     }
 
-    /** Money handed back in the window on the shop's own bills (store credit stays in the shop), per sale. */
+    /** Money handed back in the window on bills that count in the shop's sales (store credit stays in the shop), per sale. */
     private function refunds(int $from, int $to): Collection
     {
-        return DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
+        return DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
             ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')
             ->get(['returns.sale_id', 'returns.refund_iqd', 'returns.occurred_at']);
     }
@@ -231,7 +232,7 @@ class ReportCenter
     {
         return DB::table('return_items')->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->join('sale_items', fn ($j) => $j->on('sale_items.sale_id', '=', 'returns.sale_id')->on('sale_items.position', '=', 'return_items.sale_item_index'))
-            ->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
+            ->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
             ->whereBetween('returns.occurred_at', [$from, $to])
             ->get(['returns.occurred_at', 'sale_items.is_gift', DB::raw('sale_items.unit_cost_iqd * return_items.qty as cost')]);
     }
@@ -248,15 +249,16 @@ class ReportCenter
             }
             $days[self::day($to)] ??= $blank(self::day($to));
         }
-        foreach ($this->sales($from, $to)->get(['sold_at', 'total_iqd', 'item_discount_iqd', 'order_discount_iqd', 'points_redeemed_iqd']) as $s) {
-            $d = self::day((int) $s->sold_at);
+        // by the day a bill counts: a delegate's on the day his money was received
+        foreach ($this->sales($from, $to)->get(['counted_at', 'total_iqd', 'item_discount_iqd', 'order_discount_iqd', 'points_redeemed_iqd']) as $s) {
+            $d = self::day((int) $s->counted_at);
             $days[$d] ??= $blank($d);
             $days[$d]['bills']++;
             $days[$d]['revenue'] += (int) $s->total_iqd;
             $days[$d]['discounts'] += (int) $s->item_discount_iqd + (int) $s->order_discount_iqd + (int) $s->points_redeemed_iqd;
         }
         foreach ($this->items($from, $to) as $i) {
-            $d = self::day((int) $i->sold_at);
+            $d = self::day((int) $i->counted_at);
             $days[$d]['units'] += $i->is_gift ? 0 : (int) $i->qty;
             $days[$d]['cost'] += (int) $i->unit_cost_iqd * (int) $i->qty;
         }

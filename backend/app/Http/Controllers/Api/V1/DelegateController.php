@@ -22,6 +22,16 @@ class DelegateController extends Controller
         return response()->json(['delegates' => $this->delegates->overview($r->user())]);
     }
 
+    /** POS → Reports → Delegates: every delegate's sales in dollars, what was received, what is still waiting. `?from=&to=` (ms). */
+    public function summary(Request $r): JsonResponse
+    {
+        $d = $r->validate(['from' => ['nullable', 'integer', 'min:0'], 'to' => ['nullable', 'integer', 'min:0']]);
+        $from = (int) ($d['from'] ?? Time::startOfDayMs());
+        $to = (int) ($d['to'] ?? Time::endOfDayMs());
+
+        return response()->json($this->delegates->summary($r->user(), min($from, $to), max($from, $to)));
+    }
+
     /** Everything one delegate did over a stretch of days — sales, collections, what is owed, shops, perfumes. */
     public function dashboard(Request $r, string $id): JsonResponse
     {

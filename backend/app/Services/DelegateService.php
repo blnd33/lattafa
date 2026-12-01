@@ -116,6 +116,47 @@ class DelegateService
     }
 
     /**
+     * Every delegate over a stretch of days, in dollars (the POS's Reports → Delegates): what each sold (by the day he
+     * sold it), what the shop received of his bills in the stretch (those count in the shop's sales, on the day they
+     * were received), and what is still waiting — bills not received yet and the cash he holds right now.
+     *
+     * @return array{delegates: array<int, array<string, mixed>>, totals: array<string, mixed>}
+     */
+    public function summary(User $actor, int $from, int $to): array
+    {
+        $this->need($actor, 'delegates.manage');
+        $people = User::with('role')->where('active', true)->orderBy('name')->get()->filter(fn (User $u) => self::isDelegate($u))->values();
+        $ids = $people->pluck('id')->all();
+        $cols = ['id', 'user_id', 'total_iqd', 'currency', 'exchange_rate'];
+        $bills = fn () => Sale::whereIn('user_id', $ids)->where('channel', 'delegate')->where('status', '!=', 'voided');
+        $sold = $bills()->whereBetween('sold_at', [$from, $to])->get($cols)->groupBy('user_id');
+        $received = $bills()->whereNotNull('counted_at')->whereBetween('counted_at', [$from, $to])->get($cols)->groupBy('user_id');
+        $waiting = $bills()->whereNull('counted_at')->get($cols)->groupBy('user_id');
+        $units = DB::table('sale_items')->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->whereIn('sales.id', $sold->flatten()->pluck('id'))->selectRaw('sales.user_id, coalesce(sum(sale_items.qty), 0) as q')
+            ->groupBy('sales.user_id')->pluck('q', 'user_id');
+        $held = $ids ? $this->cashHeld($ids) : [];
+
+        $rows = $people->map(fn (User $u) => [
+            'id' => $u->id, 'name' => $u->name, 'color' => $u->color,
+            'bills' => ($sold[$u->id] ?? collect())->count(), 'units' => (int) ($units[$u->id] ?? 0),
+            'sold' => self::inCurrency($sold[$u->id] ?? []),
+            'received' => ['bills' => ($received[$u->id] ?? collect())->count()] + self::inCurrency($received[$u->id] ?? []),
+            'waiting' => ['bills' => ($waiting[$u->id] ?? collect())->count()] + self::inCurrency($waiting[$u->id] ?? []),
+            'cashIQD' => (int) ($held[$u->id]['cashIQD'] ?? 0), 'cashUSD' => (float) ($held[$u->id]['cashUSD'] ?? 0),
+        ])->sortByDesc(fn ($r) => $r['sold']['usd'] * 10_000 + $r['sold']['iqd'])->values();
+
+        $sum = fn (string $k) => ['usd' => round($rows->sum(fn ($r) => $r[$k]['usd']), 2), 'iqd' => (int) $rows->sum(fn ($r) => $r[$k]['iqd'])];
+
+        return ['from' => $from, 'to' => $to, 'delegates' => $rows->all(), 'totals' => [
+            'bills' => $rows->sum('bills'), 'units' => $rows->sum('units'), 'sold' => $sum('sold'),
+            'received' => ['bills' => $rows->sum(fn ($r) => $r['received']['bills'])] + $sum('received'),
+            'waiting' => ['bills' => $rows->sum(fn ($r) => $r['waiting']['bills'])] + $sum('waiting'),
+            'cashIQD' => (int) $rows->sum('cashIQD'), 'cashUSD' => round((float) $rows->sum('cashUSD'), 2),
+        ]];
+    }
+
+    /**
      * One delegate, over a stretch of days: what they sold, what they collected, what is still owed, which shops
      * they sold to and which perfumes moved.
      *
@@ -584,12 +625,17 @@ class DelegateService
     {
         $this->need($actor, 'delegates.manage');
         $delegate = $this->delegateOrFail($delegateId);
-        $held = $this->cashHeld([$delegate->id])[$delegate->id] ?? null;
-        if (! $held) {
+        $held = $this->cashHeld([$delegate->id])[$delegate->id] ?? ['days' => [], 'cashIQD' => 0, 'cashUSD' => 0.0];
+        $now = Time::nowMs();
+        // bills of his the shop has not counted yet (a bill left wholly on debt brings no cash, but is received too)
+        $uncounted = Sale::where('user_id', $delegate->id)->where('channel', 'delegate')->where('status', '!=', 'voided')->whereNull('counted_at')->where('sold_at', '<=', $now);
+        if (! $held['days'] && ! (clone $uncounted)->exists()) {
             throw new AppException('nothing_to_receive', [], 422);
         }
-        $now = Time::nowMs();
-        DB::transaction(function () use ($actor, $delegate, $held, $now, $note) {
+        $bills = (clone $uncounted)->get(['total_iqd', 'currency', 'exchange_rate']);
+        DB::transaction(function () use ($actor, $delegate, $held, $now, $note, $uncounted, $bills) {
+            // his bills join the shop's sales today, the day the money was received
+            (clone $uncounted)->update(['counted_at' => $now]);
             foreach (array_keys($held['days']) as $day) {
                 $day = (string) $day;
                 $c = DelegateClosing::where('user_id', $delegate->id)->where('day', $day)->lockForUpdate()->first();
@@ -612,10 +658,12 @@ class DelegateService
                 ]);
             }
             $this->audit->log($actor, 'delegate.cash_received', 'user', $delegate->id,
-                ['delegate' => $delegate->name, 'days' => array_keys($held['days']), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD']]);
+                ['delegate' => $delegate->name, 'days' => array_keys($held['days']), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'], 'bills' => $bills->count()]);
         });
 
-        return ['days' => array_map('strval', array_keys($held['days'])), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD']];
+        return ['days' => array_map('strval', array_keys($held['days'])), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'],
+            // the bills that now count in the shop's sales, in the currency they were made in
+            'bills' => $bills->count(), 'sold' => self::inCurrency($bills)];
     }
 
     public function closings(User $actor, ?string $status = null, ?string $delegateId = null)
@@ -639,7 +687,14 @@ class DelegateService
         if ($c->status !== 'submitted') {
             throw new AppException('closing_not_pending');
         }
-        $c->update(['status' => $approve ? 'approved' : 'rejected', 'reviewed_by' => $actor->id, 'reviewed_at' => Time::nowMs(), 'review_note' => trim($note)]);
+        $now = Time::nowMs();
+        $c->update(['status' => $approve ? 'approved' : 'rejected', 'reviewed_by' => $actor->id, 'reviewed_at' => $now, 'review_note' => trim($note)]);
+        if ($approve) {
+            // that day's bills are handed over: they join the shop's sales now
+            $day = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $c->day, config('app.timezone'))->startOfDay()->getTimestampMs();
+            Sale::where('user_id', $c->user_id)->where('channel', 'delegate')->where('status', '!=', 'voided')->whereNull('counted_at')
+                ->whereBetween('sold_at', [$day, min($now, $day + 86_400_000 - 1)])->update(['counted_at' => $now]);
+        }
         $this->audit->log($actor, $approve ? 'delegate.closing_approve' : 'delegate.closing_reject', 'delegate_closing', $c->id, ['day' => $c->day, 'delegate' => $c->user_name]);
 
         return $c;

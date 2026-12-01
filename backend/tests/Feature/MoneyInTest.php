@@ -65,6 +65,11 @@ class MoneyInTest extends ApiTestCase
         $this->push([$this->sale($id, $kh, 40000), $this->sale($id, $kh, 36000, $noor->id), $col]);
 
         $this->asOwner();
+        // his bills are not the shop's sales until his money is received; the debt he collected is money in already
+        $before = $this->dashboard()['totals'];
+        $this->assertSame([0, 0, 20000, 20000], [$before['revenueIQD'], $before['creditIQD'], $before['collectedIQD'], $before['receivedIQD']]);
+        $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 2);
+
         $d = $this->dashboard();
         $t = $d['totals'];
         // sold 76,000, of which 36,000 on the shop's account; 20,000 of old debt came back: 60,000 came in

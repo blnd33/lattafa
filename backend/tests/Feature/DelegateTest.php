@@ -98,6 +98,49 @@ class DelegateTest extends ApiTestCase
         $this->assertSame([11, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
     }
 
+    public function test_a_delegates_dollar_sales_count_in_the_shop_once_his_money_is_received(): void
+    {
+        $this->shop();
+        $id = $this->delegate();
+        $v = $this->variantOf('Khamrah');
+        $day = [\App\Support\Time::startOfDayMs(), \App\Support\Time::endOfDayMs()];
+
+        // $49 in cash (71,540 at 1,460), and $24.50 left on a shop's account
+        $this->asDelegate($id);
+        $noor = $this->customerNamed('Al-Noor Perfumes');
+        $cash = $this->delegateSale($id, $v, 2, 35770, ['currency' => 'USD',
+            'payments' => [['method' => 'cash_usd', 'amountIQD' => 71540, 'tendered' => 49, 'currency' => 'USD', 'rate' => 1460, 'reference' => '']]]);
+        $debt = $this->delegateSale($id, $v, 1, 35770, ['currency' => 'USD', 'customerId' => $noor->id, 'customerName' => $noor->name, 'payments' => [], 'paidIQD' => 0, 'dueIQD' => 35770]);
+        $this->push([['entity' => 'sale', 'id' => $cash['id'], 'data' => $cash], ['entity' => 'sale', 'id' => $debt['id'], 'data' => $debt]]);
+        $this->assertSame(11, $this->stockOf($v), 'one stock: the shop\'s count went down');
+
+        // in dollars, kept apart: not received, so not the shop's sales yet
+        $this->asOwner();
+        $sum = $this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->assertOk()->json();
+        $row = collect($sum['delegates'])->firstWhere('id', $id);
+        $this->assertSame([2, 3], [$row['bills'], $row['units']]);
+        $this->assertEquals(['usd' => 73.5, 'iqd' => 0], $row['sold']);
+        $this->assertEquals(['bills' => 2, 'usd' => 73.5, 'iqd' => 0], $row['waiting']);
+        $this->assertEquals(['bills' => 0, 'usd' => 0, 'iqd' => 0], $row['received']);
+        $this->assertEquals([0, 49], [$row['cashIQD'], $row['cashUSD']]);
+        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+
+        // the money is received: both bills join today's shop sales (the whole bill, the debt part too)
+        $r = $this->api('POST', "delegates/$id/receive-cash")->assertOk()->json();
+        $this->assertSame(2, $r['bills']);
+        $this->assertEquals(['usd' => 73.5, 'iqd' => 0], $r['sold']);
+        $shop = $this->api('GET', 'reports/sales')->json('report');
+        $this->assertSame([2, 71540 + 35770], [$shop['count'], $shop['revenueIQD']]);
+        $row = collect($this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->json('delegates'))->firstWhere('id', $id);
+        $this->assertEquals(['bills' => 2, 'usd' => 73.5, 'iqd' => 0], $row['received']);
+        $this->assertEquals(['bills' => 0, 'usd' => 0, 'iqd' => 0], $row['waiting']);
+        $this->assertEquals([0, 0], [$row['cashIQD'], $row['cashUSD']]);
+
+        // a delegate cannot read the team's money
+        $this->asDelegate($id);
+        $this->api('GET', 'delegates-summary')->assertStatus(403);
+    }
+
     public function test_a_delegates_old_van_is_merged_into_the_shop_stock(): void
     {
         $this->shop();
