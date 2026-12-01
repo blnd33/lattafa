@@ -17,15 +17,21 @@ import {
 } from '@/services/delegates'
 import { useUI } from '@/store/ui'
 
-// a delegate sells out of their own van, so their page is the van, the sales, and where they were made
-type Tab = 'overview' | 'sales' | 'van' | 'location' | 'closings' | 'visits'
+// a delegate sells the shop's stock; their page is their sales (in dollars), where they were made, and their days
+type Tab = 'overview' | 'sales' | 'location' | 'closings' | 'visits'
 const IQD = ({ v, className }: { v: number; className?: string }) => <span className={cn('num whitespace-nowrap', className)}>{fmt(v)} <small className="text-fg-2">IQD</small></span>
+/** A delegate's sales in the currency they were made in: dollars, plus any dinar bills beside them. */
+export const Sold = ({ m, iqd, className }: { m?: { usd: number; iqd: number }; iqd: number; className?: string }) => {
+  if (!m) return <IQD v={iqd} className={className} />
+  if (m.iqd > 0 && m.usd === 0) return <IQD v={m.iqd} className={className} />
+  return <span className={cn('num whitespace-nowrap', className)}>${fmtUSD(m.usd)}{m.iqd > 0 && <small className="text-fg-2"> + {fmt(m.iqd)} IQD</small>}</span>
+}
 
 /**
  * Managers: every delegate's sales (and where), live location, visits and daily closings.
  * `reports` (the admin panel passes it in): their own reports, as a second tab of this section.
  */
-export function DelegatesPage({ reports, prices, van, overview }: { reports?: ReactNode; prices?: ReactNode; van?: (delegateId: string) => ReactNode; overview?: (delegateId: string) => ReactNode }) {
+export function DelegatesPage({ reports, prices, overview }: { reports?: ReactNode; prices?: ReactNode; overview?: (delegateId: string) => ReactNode }) {
   const t = useT()
   const [selected, setSelected] = useState<string | null>(null)
   const [section, setSection] = useState<'team' | 'prices' | 'reports'>('team')
@@ -51,7 +57,7 @@ export function DelegatesPage({ reports, prices, van, overview }: { reports?: Re
                   <Avatar name={d.name} color={d.color} size={44} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{d.name}</p>
-                    <p className="text-xs text-fg-2">{t('dlg.today')} <IQD v={d.todaySalesIQD} /></p>
+                    <p className="text-xs text-fg-2">{t('dlg.today')} <Sold m={d.todaySales} iqd={d.todaySalesIQD} /></p>
                     <LastSeen p={d.lastLocation} className="mt-0.5" />
                   </div>
                   <div className="flex flex-col items-end gap-1">
@@ -62,28 +68,26 @@ export function DelegatesPage({ reports, prices, van, overview }: { reports?: Re
               </li>
             ))}
           </ul>
-          {current && <Detail d={current} van={van} overview={overview} />}
+          {current && <Detail d={current} overview={overview} />}
         </div>
       )}
     </div>
   )
 }
 
-function Detail({ d, van, overview }: { d: DelegateRow; van?: (delegateId: string) => ReactNode; overview?: (delegateId: string) => ReactNode }) {
+function Detail({ d, overview }: { d: DelegateRow; overview?: (delegateId: string) => ReactNode }) {
   const t = useT()
   const [tab, setTab] = useState<Tab>(overview ? 'overview' : 'sales')
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2">
-        {([['dlg.today_sales', d.todaySalesIQD], ['dlg.today_collected', d.todayCollectionsIQD]] as const).map(([k, v]) => (
-          <Card key={k} className="!p-3"><p className="text-xs text-fg-2">{t(k)}</p><IQD v={v} className="text-lg font-semibold" /></Card>
-        ))}
+        <Card className="!p-3"><p className="text-xs text-fg-2">{t('dlg.today_sales')}</p><Sold m={d.todaySales} iqd={d.todaySalesIQD} className="text-lg font-semibold" /></Card>
+        <Card className="!p-3"><p className="text-xs text-fg-2">{t('dlg.today_collected')}</p><IQD v={d.todayCollectionsIQD} className="text-lg font-semibold" /></Card>
         <Card className="!p-3"><p className="text-xs text-fg-2">{t('dlg.today_visits')}</p><p className="num text-lg font-semibold">{d.todayVisits}</p></Card>
       </div>
-      <Segmented value={tab} onChange={setTab} options={(['overview', 'sales', 'van', 'location', 'closings', 'visits'] as Tab[]).filter((x) => (x !== 'van' || van) && (x !== 'overview' || overview)).map((x) => ({ value: x, label: t(`dlg.tab_${x}`) }))} />
+      <Segmented value={tab} onChange={setTab} options={(['overview', 'sales', 'location', 'closings', 'visits'] as Tab[]).filter((x) => x !== 'overview' || overview).map((x) => ({ value: x, label: t(`dlg.tab_${x}`) }))} />
       {tab === 'overview' && overview?.(d.id)}
       {tab === 'sales' && <SalesTab d={d} />}
-      {tab === 'van' && van?.(d.id)}
       {tab === 'location' && <LocationTab d={d} />}
       {tab === 'closings' && <ClosingsTab d={d} />}
       {tab === 'visits' && <VisitsTab d={d} />}

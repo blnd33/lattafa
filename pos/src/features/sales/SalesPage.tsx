@@ -11,6 +11,7 @@ import { useT } from '@/i18n'
 import { APP } from '@/data/app'
 import type { Sale, SaleStatus } from '@/data/types'
 import { fmtDateTime } from '@/lib/date'
+import { fmt, fmtUSD } from '@/lib/money'
 import { isServer } from '@/services/mode'
 import { endOfDay, startOfDay } from '@/services/reports'
 import { keptOf, listReturns } from '@/services/returns'
@@ -32,7 +33,14 @@ const STATUS_TONE: Record<SaleStatus, 'ok' | 'danger' | 'warn' | 'neutral'> = { 
  * What this bill came to, and what the shop was left with. A refunded or cancelled bill shows the old figure struck
  * through, so a glance at the list says how much really stayed in the till.
  */
+/** A delegate's bill in the currency it was made in (dollars, as a rule); a shop bill in dinars. */
+function inDollars(s: Sale): number | null {
+  return s.channel === 'delegate' && s.currency === 'USD' && s.exchangeRate > 0 ? keptOf(s) / s.exchangeRate : null
+}
+
 function Kept({ sale }: { sale: Sale }) {
+  const usd = inDollars(sale)
+  if (usd !== null) return <span className="num whitespace-nowrap font-semibold">${fmtUSD(usd)}</span>
   const kept = keptOf(sale)
   if (kept === sale.totalIQD) return <Amt n={kept} className="font-semibold" />
   return (
@@ -51,6 +59,8 @@ export function SalesPage() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'' | SaleStatus>('')
   const [userId, setUserId] = useState('')
+  // the shop's bills and the delegates' are kept apart: the delegates' are in dollars and are not the shop's takings
+  const [channel, setChannel] = useState<'store' | 'delegate'>('store')
   const [openId, setOpenId] = useState<string | null>(null)
   const { data: users } = useUsers()
 
@@ -59,7 +69,17 @@ export function SalesPage() {
     to: range === 'all' ? undefined : endOfDay(),
     q, status: status || undefined, userId: userId || undefined,
   }), [range, q, status, userId])
-  const { data: sales, isLoading } = useQuery({ queryKey: ['sales', filter], queryFn: () => listSales(filter) })
+  const { data: everyone, isLoading } = useQuery({ queryKey: ['sales', filter], queryFn: () => listSales(filter) })
+  const sales = useMemo(() => everyone?.filter((s) => (s.channel === 'delegate') === (channel === 'delegate')), [everyone, channel])
+  const total = useMemo(() => {
+    let iqd = 0
+    let usd = 0
+    for (const s of sales ?? []) {
+      const d = inDollars(s)
+      if (d === null) iqd += keptOf(s); else usd += d
+    }
+    return { iqd, usd }
+  }, [sales])
   const { data: returns } = useQuery({ queryKey: ['returns'], queryFn: () => listReturns(), enabled: tab === 'returns' })
 
   // scanning a receipt's barcode jumps straight to that sale
@@ -69,7 +89,7 @@ export function SalesPage() {
   }, [t])
   useScanner((c) => { void onScan(c) })
 
-  const openSale = sales?.find((s) => s.id === openId) ?? null
+  const openSale = everyone?.find((s) => s.id === openId) ?? null
 
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-6">
@@ -77,6 +97,10 @@ export function SalesPage() {
 
       {tab === 'sales' ? (
         <>
+          {seeAll && (
+            <Segmented className="mb-3" value={channel} onChange={(c) => { setChannel(c); setUserId('') }}
+              options={[{ value: 'store', label: t('sales.ch_store') }, { value: 'delegate', label: t('sales.ch_delegate') }]} />
+          )}
           <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto] [&>*]:min-w-0">
             <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('sales.search_ph')} data-scan-target="true" />
             <Segmented value={range} onChange={setRange} options={(['today', '7d', '30d', 'all'] as Range[]).map((r) => ({ value: r, label: t(`sales.range_${r}`) }))} />
@@ -96,7 +120,9 @@ export function SalesPage() {
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-fg-2">
                 <Badge tone="gold"><span className="num">{sales.length}</span> {t('sales.count')}</Badge>
-                <span>{t('sales.sum')}: <Amt n={sales.reduce((a, s) => a + keptOf(s), 0)} className="font-semibold text-fg" /></span>
+                <span>{t('sales.sum')}: {total.usd > 0
+                  ? <span className="num font-semibold text-fg">${fmtUSD(total.usd)}{total.iqd > 0 && <span className="text-fg-2"> + {fmt(total.iqd)} IQD</span>}</span>
+                  : <Amt n={total.iqd} className="font-semibold text-fg" />}</span>
               </div>
               {/* table ≥ md */}
               <div className="hidden overflow-hidden rounded-2xl border border-line bg-surface md:block">

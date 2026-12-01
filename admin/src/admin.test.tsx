@@ -123,6 +123,12 @@ const flagged = {
   createdAt: now - 3_600_000, voidedAt: null, voidReason: '', flags: ['negative_stock', 'price_mismatch'], needsReview: true, reviewedAt: null, reviewedBy: null, reviewNote: '',
 }
 
+/** A delegate's bill, made in dollars: $49 at 1,460 = 71,540 IQD. */
+const delegateBill = {
+  ...flagged, id: '5a1e0000-0000-4000-8000-000000000002', number: 'DL1-000012', userName: 'Ahmed', customerName: 'Al-Noor Perfumes', channel: 'delegate',
+  subtotalIQD: 71540, totalIQD: 71540, paidIQD: 71540, currency: 'USD', flags: [], needsReview: false,
+}
+
 beforeEach(async () => {
   await db.delete(); await db.open()
   localStorage.clear(); setActor(null); setApiToken(null)
@@ -156,6 +162,7 @@ beforeEach(async () => {
     if (path.startsWith('/sync/pull')) return json(200, pull())
     if (path === '/sync/push') return json(200, { results: [] })
     if (path === '/sales/review') return json(200, { sales: reviewed ? [] : [flagged] })
+    if (path.startsWith('/sales?')) return json(200, { sales: [{ ...flagged, flags: [], needsReview: false }, delegateBill] })
     if (path === `/sales/${flagged.id}/reviewed`) { reviewed = true; return json(200, { sale: { ...flagged, needsReview: false, reviewedAt: now, reviewedBy: owner.id, reviewNote: body.note } }) }
     if (path === '/assistant/status') return json(200, { configured: assistantKey, model: assistantKey ? 'claude-opus-5-5' : null })
     if (path.startsWith('/reports/table/sales-by-product?')) {
@@ -213,9 +220,9 @@ describe('Admin panel', () => {
     expect(screen.getByText('410,000')).toBeInTheDocument()                     // profit
     expect(screen.getByText('25%')).toBeInTheDocument()                         // +25% vs before
     expect(screen.getByText('Khamrah')).toBeInTheDocument()
-    expect(screen.getByText('76%')).toBeInTheDocument()                         // shop share of sales
-    expect(screen.getByText('Ahmed')).toBeInTheDocument()
-    expect(screen.getByText('Last seen just now')).toBeInTheDocument()
+    // delegates' sales are kept apart (in the Delegates section, in dollars): no shop/delegate split or leaderboard here
+    expect(screen.queryByText('76%')).not.toBeInTheDocument()
+    expect(screen.queryByText('Last seen just now')).not.toBeInTheDocument()
     expect(screen.getByText('Stock requests from delegates').closest('a')).toHaveAttribute('href', '#/delegates') // opens where it is dealt with
     expect(screen.getByText('Stock requests from delegates').closest('a')).toHaveTextContent('2')
     expect(screen.getByText('0 left · alert at 3')).toBeInTheDocument()
@@ -270,6 +277,24 @@ describe('Admin panel', () => {
     expect(await screen.findByLabelText('Username', {}, wait)).toBeInTheDocument()
     expect(calls.some((c) => c.path === '/auth/logout')).toBe(true)
     expect(useSession.getState().actor).toBeNull()
+  }, 30_000)
+
+  it('keeps the delegates\' bills apart from the shop\'s in the sales list, in dollars', async () => {
+    render(<AdminApp />)
+    await user.type(await screen.findByLabelText('Username', {}, wait), 'owner')
+    await user.type(screen.getByLabelText('Password'), 'right password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('heading', { name: /Good (morning|afternoon|evening), Rand/ }, wait)
+
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    await user.click(within(nav).getByRole('link', { name: 'Sales' }))
+    expect((await screen.findAllByText('ST2-000077', {}, wait)).length).toBeGreaterThan(0)   // the shop's bill
+    expect(screen.queryByText('DL1-000012')).toBeNull()                                       // not the delegate's
+
+    await user.click(screen.getByRole('button', { name: 'Delegates' }))
+    expect((await screen.findAllByText('DL1-000012', {}, wait)).length).toBeGreaterThan(0)
+    expect(screen.queryByText('ST2-000077')).toBeNull()
+    expect(screen.getAllByText('$49.00').length).toBeGreaterThan(0)                           // in the dollars it was sold in
   }, 30_000)
 
   it('shows debts both ways on their own screen', async () => {

@@ -108,6 +108,12 @@ class ReportsTest extends ApiTestCase
         DB::table('sales')->where('user_name', 'Till')->update(['user_id' => $ahmed, 'channel' => 'delegate']); // as if Ahmed had sold today's bills
         $c = $this->row($this->report('delegate-commission'), 'delegate', 'Ahmed');
         $this->assertSame((int) round($c['net'] * 0.05), $c['commission']);
+        // those bills are now a delegate's: they leave the shop's reports and show only in the delegate ones
+        $this->assertSame(0, $this->report('sales-by-day')['totals']['bills']);
+        $this->assertSame([], $this->report('sales-by-product')['rows']);
+        $this->assertSame(0, collect($this->report('profit-loss')['rows'])->firstWhere('item', 'pl.sales')['amount']);
+        $this->assertCount(2, $this->report('delegate-sales')['rows']);
+        $this->assertSame(1, $this->row($this->report('slow-movers'), 'sku', $kh->sku)['sold'], 'one stock: their sales still move it');
         $this->assertSame(1, AuditLog::where('action', 'delegate.commission')->count());
         $this->api('PUT', "delegates/$ahmed/commission", ['pct' => 120])->assertStatus(422);
 

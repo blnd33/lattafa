@@ -1,29 +1,35 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Banknote, HandCoins, MapPin, Package, ShoppingBag, Truck } from 'lucide-react'
+import { Banknote, HandCoins, MapPin, Package, ShoppingBag } from 'lucide-react'
 import { Card, EmptyState, Segmented, Spinner } from '@/components/ui/Controls'
 import { cn } from '@/components/ui/cn'
-import { pick, plural, useT } from '@/i18n'
-import { fmt } from '@/lib/money'
+import { pick, useT } from '@/i18n'
+import { fmt, fmtUSD } from '@/lib/money'
 import { api } from '@/services/api'
 import { useUI } from '@/store/ui'
 import type { Lang } from '@/data/types'
 
 type Range = 'today' | '7d' | '30d' | 'all'
 
+/** Money in the currency it was taken in (a delegate sells in dollars, as a rule). */
+interface Sold { usd: number; iqd: number }
+
 interface Dashboard {
   delegate: { id: string; name: string; color: string }
   soldIQD: number
+  sold?: Sold
   salesCount: number
   units: number
   collectedIQD: number
   owedIQD: number
   dueIQD: number
   visits: number
-  carrying: { sizes: number; units: number; valueIQD: number }
-  shops: { customerId: string | null; name: string | null; sales: number; totalIQD: number; owedIQD: number }[]
-  moved: { variantId: string; name: Record<Lang, string> | string; label: string; qty: number; totalIQD: number }[]
+  shops: { customerId: string | null; name: string | null; sales: number; totalIQD: number; owedIQD: number; sold?: Sold }[]
+  moved: { variantId: string; name: Record<Lang, string> | string; label: string; qty: number; totalIQD: number; sold?: Sold }[]
 }
+
+/** "$1,240.50", "$1,240.50 + 25,000 IQD", or dinars alone when nothing was sold in dollars. */
+const money = (m: Sold | undefined, iqd: number) => (!m || m.usd === 0 ? fmt(m ? m.iqd : iqd) : `$${fmtUSD(m.usd)}${m.iqd > 0 ? ` + ${fmt(m.iqd)} IQD` : ''}`)
 
 const SPAN: Record<Range, number> = { today: 0, '7d': 6, '30d': 29, all: 3650 }
 
@@ -60,23 +66,11 @@ export function DelegateDashboard({ delegateId }: { delegateId: string }) {
       />
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Figure icon={<ShoppingBag className="size-4" />} label={t('dlg.d_sold')} value={fmt(x.soldIQD)} hint={t('dlg.d_sales_n', { n: x.salesCount })} />
+        <Figure icon={<ShoppingBag className="size-4" />} label={t('dlg.d_sold')} value={money(x.sold, x.soldIQD)} hint={t('dlg.d_sales_n', { n: x.salesCount })} />
         <Figure icon={<Banknote className="size-4" />} label={t('dlg.d_collected')} value={fmt(x.collectedIQD)} />
         <Figure icon={<HandCoins className="size-4" />} label={t('dlg.d_owed')} value={fmt(x.owedIQD)} hint={t('dlg.d_owed_hint')} tone={x.owedIQD > 0 ? 'warn' : undefined} />
         <Figure icon={<Package className="size-4" />} label={t('dlg.d_units')} value={String(x.units)} hint={t('dlg.d_visits_n', { n: x.visits })} />
       </div>
-
-      <Card className="flex flex-wrap items-center justify-between gap-3 !py-3">
-        <div className="flex items-center gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gold-soft text-gold-text dark:bg-gold/15"><Truck className="size-5" /></span>
-          <div>
-            <p className="num font-semibold">
-              {plural(t, 'dlg.d_bottles', x.carrying.units)} · {plural(t, 'dlg.d_sizes', x.carrying.sizes)}
-            </p>
-            <p className="num text-xs text-fg-2">{fmt(x.carrying.valueIQD)}</p>
-          </div>
-        </div>
-      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card pad={false}>
@@ -90,7 +84,7 @@ export function DelegateDashboard({ delegateId }: { delegateId: string }) {
                     <span className="num block text-xs text-fg-2">{t('dlg.d_sales_n', { n: s.sales })}</span>
                   </span>
                   <span className="text-end">
-                    <span className="num block font-semibold">{fmt(s.totalIQD)}</span>
+                    <span className="num block font-semibold">{money(s.sold, s.totalIQD)}</span>
                     {s.owedIQD > 0 && <span className="num block text-xs text-warn-fg">{t('dlg.d_owes', { amount: fmt(s.owedIQD) })}</span>}
                   </span>
                 </li>
@@ -110,7 +104,7 @@ export function DelegateDashboard({ delegateId }: { delegateId: string }) {
                     <span className="num block text-xs text-fg-2">{m.label}</span>
                   </span>
                   <span className="num shrink-0 font-semibold">{m.qty}</span>
-                  <span className="num w-24 shrink-0 text-end text-fg-2">{fmt(m.totalIQD)}</span>
+                  <span className="num w-28 shrink-0 text-end text-fg-2">{money(m.sold, m.totalIQD)}</span>
                 </li>
               ))}
             </ul>

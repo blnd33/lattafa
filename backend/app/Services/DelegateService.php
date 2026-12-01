@@ -23,8 +23,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Field sales. A delegate sells from their own van — a stock location `van:<user id>` — which a manager loads from
- * the shop's stock. Delegates also log visits, ask for more stock, and hand over a daily closing that a manager approves.
+ * Field sales. A delegate sells the shop's own stock — one stock for the shop and its delegates, so a delegate's sale
+ * takes bottles off the same count a till sells from. What is the delegate's own is the dollar price they sell at.
+ * Delegates also log visits, ask for more stock, and hand over a daily closing that a manager approves.
+ *
+ * `van(...)` names the per-delegate stock locations delegates used to have; they were merged into the shop's stock
+ * (see the 2026_12_01 migration) and nothing puts stock there any more.
  */
 class DelegateService
 {
@@ -63,7 +67,30 @@ class DelegateService
         }
     }
 
-    /* ───────────────────────── overview & van stock ───────────────────────── */
+    /* ───────────────────────── overview ───────────────────────── */
+
+    /**
+     * Money in the currency it was taken in: a dollar bill counts its dollars (its dinar total at the bill's own
+     * rate), a dinar bill its dinars. Delegates sell in dollars as a rule, so their screens show dollars, not dinars.
+     *
+     * @param  iterable<object{total_iqd: int|string, currency: string|null, exchange_rate: int|string|null}>  $bills
+     * @return array{usd: float, iqd: int}
+     */
+    public static function inCurrency(iterable $bills): array
+    {
+        $usd = 0.0;
+        $iqd = 0;
+        foreach ($bills as $b) {
+            $rate = (int) ($b->exchange_rate ?? 0);
+            if (($b->currency ?? 'IQD') === 'USD' && $rate > 0) {
+                $usd += (int) $b->total_iqd / $rate;
+            } else {
+                $iqd += (int) $b->total_iqd;
+            }
+        }
+
+        return ['usd' => round($usd, 2), 'iqd' => $iqd];
+    }
 
     /** @return array<int, array<string, mixed>> one row per delegate, for the manager's screen */
     public function overview(User $actor): array
@@ -72,14 +99,13 @@ class DelegateService
         [$from, $to] = [Time::startOfDayMs(), Time::endOfDayMs()];
 
         return User::with('role')->orderBy('name')->get()->filter(fn (User $u) => self::isDelegate($u))->map(function (User $u) use ($from, $to) {
-            $van = $this->vanRows($u->id);
             $sales = Sale::where('user_id', $u->id)->where('channel', 'delegate')->where('status', '!=', 'voided')->whereBetween('sold_at', [$from, $to]);
 
             return [
                 'id' => $u->id, 'name' => $u->name, 'color' => $u->color, 'active' => $u->active, 'lastLoginAt' => $u->last_login_at,
-                'vanUnits' => array_sum(array_column($van, 'qty')),
-                'vanValueIQD' => array_sum(array_map(fn ($r) => $r['qty'] * $r['wholesaleIQD'], $van)),
                 'todaySalesIQD' => (int) (clone $sales)->sum('total_iqd'), 'todaySalesCount' => (clone $sales)->count(),
+                // the same sales in the currency they were made in (dollars, as a rule)
+                'todaySales' => self::inCurrency((clone $sales)->get(['total_iqd', 'currency', 'exchange_rate'])),
                 'todayCollectionsIQD' => (int) Collection::where('user_id', $u->id)->whereBetween('occurred_at', [$from, $to])->sum('amount_iqd'),
                 'todayVisits' => Visit::where('user_id', $u->id)->whereBetween('occurred_at', [$from, $to])->count(),
                 'openRequests' => StockRequest::where('user_id', $u->id)->where('status', 'open')->count(),
@@ -87,63 +113,6 @@ class DelegateService
                 'lastLocation' => $this->lastLocation($u->id),
             ];
         })->values()->all();
-    }
-
-    /** @return array<int, array<string, mixed>> */
-    public function vanStock(User $actor, string $delegateId, bool $all = false): array
-    {
-        $this->canSee($actor, $delegateId);
-        $this->delegateOrFail($delegateId);
-
-        return $this->vanRows($delegateId, $all);
-    }
-
-    /**
-     * What is in one van, with this delegate's own price and who last put stock there.
-     *
-     * `lastAddedBy` matters because a delegate can stock their own van: a quantity they typed themselves and one a
-     * manager loaded look identical in a total, and the owner should be able to tell them apart.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    /** @param bool $all every perfume on sale, the ones he does not carry at 0 — or only what he carries */
-    private function vanRows(string $delegateId, bool $all = false): array
-    {
-        $qty = $this->stock->map(self::van($delegateId));
-        if (! $qty && ! $all) {
-            return [];
-        }
-
-        $own = DelegatePrice::forDelegate($delegateId);
-
-        // the latest movement into this van per size, for who last stocked it
-        $last = DB::table('stock_movements')
-            ->where('location_id', self::van($delegateId))
-            ->whereIn('variant_id', array_keys($qty))
-            ->where('qty', '>', 0)
-            ->orderByDesc('occurred_at')
-            ->get(['variant_id', 'user_id', 'occurred_at'])
-            ->groupBy('variant_id')->map(fn ($rows) => $rows->first());
-
-        $names = User::whereIn('id', $last->pluck('user_id')->filter()->unique())->pluck('name', 'id')->all();
-
-        $variants = $all
-            ? Variant::with('product')->where('active', true)->where('is_tester', false)->whereHas('product', fn ($q) => $q->where('active', true))->get()
-            : Variant::with('product')->whereIn('id', array_keys($qty))->get();
-
-        return $variants
-            ->map(fn (Variant $v) => [
-                'variantId' => $v->id, 'productId' => $v->product_id, 'name' => $v->product->name, 'brand' => $v->product->brand,
-                'label' => $v->label, 'sku' => $v->sku, 'qty' => $qty[$v->id] ?? 0, 'wholesaleIQD' => $v->wholesale_iqd, 'retailIQD' => $v->retail_iqd,
-                // their own price, and the shop's dollar list they fall back to without one
-                'ownCents' => $own[$v->id] ?? null,
-                'shopCents' => (int) $v->wholesale_usd_cents,
-                'lastAddedBy' => isset($last[$v->id]) ? ($names[$last[$v->id]->user_id] ?? null) : null,
-                'lastAddedByThem' => isset($last[$v->id]) && $last[$v->id]->user_id === $delegateId,
-            ])
-            ->filter(fn ($r) => $all || $r['qty'] !== 0)
-            // what he carries first, then A–Z
-            ->sortBy([fn ($a, $b) => ($b['qty'] !== 0) <=> ($a['qty'] !== 0), fn ($a, $b) => Str::lower($a['name']['en'] ?? '') <=> Str::lower($b['name']['en'] ?? '')])->values()->all();
     }
 
     /**
@@ -170,13 +139,15 @@ class DelegateService
         $ids = (clone $sales)->pluck('id');
         $units = (int) SaleItem::whereIn('sale_id', $ids)->sum('qty');
 
-        // which shops, and how much from each
-        $shops = (clone $sales)->selectRaw('customer_id, customer_name, count(*) as sales, sum(total_iqd) as total, sum(due_iqd) as owed')
-            ->groupBy('customer_id', 'customer_name')->orderByDesc('total')->limit(50)->get()
-            ->map(fn ($r) => [
-                'customerId' => $r->customer_id, 'name' => $r->customer_name ?: null,
-                'sales' => (int) $r->sales, 'totalIQD' => (int) $r->total, 'owedIQD' => (int) $r->owed,
-            ])->all();
+        $bills = (clone $sales)->get(['id', 'customer_id', 'customer_name', 'total_iqd', 'due_iqd', 'currency', 'exchange_rate']);
+
+        // which shops, and how much from each — in the currency each bill was made in
+        $shops = $bills->groupBy(fn ($b) => ($b->customer_id ?? '').'|'.$b->customer_name)
+            ->map(fn ($g) => [
+                'customerId' => $g->first()->customer_id, 'name' => $g->first()->customer_name ?: null,
+                'sales' => $g->count(), 'totalIQD' => (int) $g->sum('total_iqd'), 'owedIQD' => (int) $g->sum('due_iqd'),
+                'sold' => self::inCurrency($g),
+            ])->sortByDesc('totalIQD')->take(50)->values()->all();
 
         // Which perfumes moved, by bottles. Grouped by the id alone: `sale_items.name` is a json column and
         // PostgreSQL has no equality operator for json, so grouping by it is an error there (and silently fine
@@ -186,19 +157,26 @@ class DelegateService
             ->groupBy('variant_id')->orderByDesc('qty')->limit(50)->get();
 
         $named = Variant::with('product')->whereIn('id', $moved->pluck('variant_id')->filter())->get()->keyBy('id');
+        // each line in the currency of its bill, for the dollar figures
+        $byId = $bills->keyBy('id');
+        $lines = SaleItem::whereIn('sale_id', $ids)->whereIn('variant_id', $moved->pluck('variant_id'))->get(['sale_id', 'variant_id', 'line_total_iqd'])
+            ->map(fn ($l) => (object) ['variant_id' => $l->variant_id, 'total_iqd' => (int) $l->line_total_iqd,
+                'currency' => $byId[$l->sale_id]->currency ?? 'IQD', 'exchange_rate' => $byId[$l->sale_id]->exchange_rate ?? 0])
+            ->groupBy('variant_id');
         $moved = $moved->map(fn ($r) => [
             'variantId' => $r->variant_id,
             'name' => $named[$r->variant_id]?->product?->name ?? ['en' => '', 'ar' => '', 'ku' => ''],
             'label' => $named[$r->variant_id]?->label ?? '',
             'qty' => (int) $r->qty, 'totalIQD' => (int) $r->total,
+            'sold' => self::inCurrency($lines[$r->variant_id] ?? []),
         ])->all();
-
-        $van = $this->vanRows($delegateId);
 
         return [
             'delegate' => ['id' => $delegate->id, 'name' => $delegate->name, 'color' => $delegate->color],
             'from' => $from, 'to' => $to,
             'soldIQD' => $soldIQD,
+            // what he sold, in the currency it was sold in (dollars, as a rule): the figure the screen shows
+            'sold' => self::inCurrency($bills),
             'salesCount' => (clone $sales)->count(),
             'units' => $units,
             'collectedIQD' => $collectedIQD,
@@ -206,8 +184,6 @@ class DelegateService
             'owedIQD' => max(0, $dueIQD - $collectedIQD),
             'dueIQD' => $dueIQD,
             'visits' => Visit::where('user_id', $delegateId)->whereBetween('occurred_at', [$from, $to])->count(),
-            'carrying' => ['sizes' => count($van), 'units' => array_sum(array_column($van, 'qty')),
-                'valueIQD' => array_sum(array_map(fn ($r) => $r['qty'] * $r['wholesaleIQD'], $van))],
             'shops' => $shops,
             'moved' => $moved,
         ];
@@ -227,7 +203,7 @@ class DelegateService
         $this->delegateOrFail($delegateId);
 
         $own = DelegatePrice::forDelegate($delegateId);
-        $qty = $this->stock->map(self::van($delegateId));
+        $qty = $this->stock->map(StockService::LOCATION); // the shop's stock, which delegates sell from
         $wanted = array_values(array_unique([...array_keys($own), ...array_keys(array_filter($qty))]));
 
         return Variant::with('product')->whereIn('id', $wanted)->get()
@@ -285,96 +261,6 @@ class DelegateService
         return $changed;
     }
 
-    /**
-     * Shop → van. Each line is two movements (`transfer_out` at the shop, `transfer_in` in the van) so both balances explain themselves.
-     *
-     * @param array<int, array{variantId: string, qty: int}> $items
-     */
-    /**
-     * Adds bottles to a delegate's own stock. The delegate's stock is separate from the shop's: adding here never
-     * takes anything off the shop's shelf (the owner decided this on 28 November — the delegate stocks up on his own
-     * account). Each line is one `purchase` movement into his van, so the van's history still explains every bottle.
-     */
-    public function load(User $actor, string $delegateId, array $items, string $note = '', ?string $requestId = null): array
-    {
-        $this->need($actor, 'delegates.manage');
-        $d = $this->delegateOrFail($delegateId);
-
-        return $this->adjustVan($actor, $d, $items, +1, 'van_load', $note, function () use ($requestId, $actor, $d) {
-            if ($requestId && ($r = StockRequest::where('user_id', $d->id)->find($requestId)) && $r->status === 'open') {
-                $r->update(['status' => 'fulfilled', 'handled_by' => $actor->id, 'handled_at' => Time::nowMs()]);
-            }
-        });
-    }
-
-    /**
-     * Takes bottles off a delegate's stock: by default only off his stock (damaged, sold elsewhere, a miscount), or —
-     * with `$toShop` — back onto the shop's shelf when he hands them in. Never more than he holds.
-     */
-    public function unload(User $actor, string $delegateId, array $items, string $note = '', bool $toShop = false): array
-    {
-        $this->need($actor, 'delegates.manage');
-        $d = $this->delegateOrFail($delegateId);
-
-        return $toShop
-            ? $this->transfer($actor, $items, self::van($d->id), StockService::LOCATION, 'van_unload', $note)
-            : $this->adjustVan($actor, $d, $items, -1, 'van_remove', $note);
-    }
-
-    /** One movement per line into (+1) or out of (−1) a van; the shop's shelf is not touched. */
-    private function adjustVan(User $actor, User $delegate, array $items, int $sign, string $kind, string $note, ?callable $after = null): array
-    {
-        $items = array_values(array_filter($items, fn ($i) => (int) ($i['qty'] ?? 0) > 0));
-        if (! $items) {
-            throw new AppException('invalid_quantity');
-        }
-
-        return DB::transaction(function () use ($actor, $delegate, $items, $sign, $kind, $note, $after) {
-            $ref = (string) Str::uuid7();
-            foreach ($items as $it) {
-                if (! Variant::whereKey($it['variantId'])->exists()) {
-                    throw new AppException('product_unavailable');
-                }
-                $this->stock->applyMovement($it['variantId'], $sign * (int) $it['qty'], $sign > 0 ? 'purchase' : 'adjustment', $actor,
-                    ['refType' => $kind, 'refId' => $ref, 'note' => $note, 'locationId' => self::van($delegate->id)]);
-            }
-            if ($after) {
-                $after();
-            }
-            $units = (int) array_sum(array_column($items, 'qty'));
-            $this->audit->log($actor, 'delegate.'.($sign > 0 ? 'van_load' : 'van_unload'), 'location', self::van($delegate->id),
-                ['lines' => count($items), 'units' => $units, 'shelf' => false]);
-
-            return ['ref' => $ref, 'lines' => count($items), 'units' => $units];
-        });
-    }
-
-    private function transfer(User $actor, array $items, string $from, string $to, string $kind, string $note, ?callable $after = null): array
-    {
-        $items = array_values(array_filter($items, fn ($i) => (int) ($i['qty'] ?? 0) > 0));
-        if (! $items) {
-            throw new AppException('invalid_quantity');
-        }
-
-        return DB::transaction(function () use ($actor, $items, $from, $to, $kind, $note, $after) {
-            $ref = (string) Str::uuid7();
-            foreach ($items as $it) {
-                if (! Variant::whereKey($it['variantId'])->exists()) {
-                    throw new AppException('product_unavailable');
-                }
-                $q = (int) $it['qty'];
-                $this->stock->applyMovement($it['variantId'], -$q, 'transfer_out', $actor, ['refType' => $kind, 'refId' => $ref, 'note' => $note, 'locationId' => $from]);
-                $this->stock->applyMovement($it['variantId'], $q, 'transfer_in', $actor, ['refType' => $kind, 'refId' => $ref, 'note' => $note, 'locationId' => $to]);
-            }
-            if ($after) {
-                $after();
-            }
-            $this->audit->log($actor, 'delegate.'.$kind, 'location', $kind === 'van_load' ? $to : $from, ['lines' => count($items), 'units' => array_sum(array_column($items, 'qty')), 'shelf' => true]);
-
-            return ['ref' => $ref, 'lines' => count($items), 'units' => (int) array_sum(array_column($items, 'qty'))];
-        });
-    }
-
     /* ───────────────────────── stock requests ───────────────────────── */
 
     /** @param array<int, array{variantId: string, qty: int}> $items */
@@ -406,6 +292,23 @@ class DelegateService
 
         return StockRequest::query()->when(! $all, fn ($q) => $q->where('user_id', $actor->id))
             ->when($status, fn ($q) => $q->where('status', $status))->orderByDesc('occurred_at')->limit(200)->get();
+    }
+
+    /**
+     * A manager marks a request as handed over. Nothing moves in the stock: the shop and its delegates share one
+     * stock, and a bottle only leaves it when it is sold.
+     */
+    public function fulfilRequest(User $actor, string $id): StockRequest
+    {
+        $this->need($actor, 'delegates.manage');
+        $r = StockRequest::find($id) ?? throw AppException::notFound();
+        if ($r->status !== 'open') {
+            throw new AppException('request_closed');
+        }
+        $r->update(['status' => 'fulfilled', 'handled_by' => $actor->id, 'handled_at' => Time::nowMs()]);
+        $this->audit->log($actor, 'delegate.request_fulfil', 'stock_request', $r->id);
+
+        return $r;
     }
 
     /** A manager cancels a request (e.g. stock not available); a delegate can withdraw their own open request. */

@@ -222,9 +222,15 @@ class SyncService
                 throw new AppException('product_unavailable');
             }
             $by = self::user($m['userId'] ?? null) ?? $tokenUser;
-            // A delegate stocking up puts it in their own van, never on the shop's shelf. Worked out from who
-            // sent it, like a delegate sale, so a phone cannot name a location and move stock somewhere else.
-            $location = DelegateService::isDelegate($by) ? DelegateService::van($by->id) : StockService::LOCATION;
+            // One stock for the shop and its delegates: a delegate taking bottles out with him does not change it,
+            // so stock a delegate's phone "added to his own stock" (older app versions) is noted and not counted.
+            // Accepted rather than refused, so it leaves the phone's queue instead of retrying for ever.
+            if (DelegateService::isDelegate($by)) {
+                $this->audit->log($by, 'delegate.stock_ignored', 'variant', $m['variantId'], ['type' => $m['type'], 'qty' => (int) $m['qty'], 'note' => (string) ($m['note'] ?? '')], $device?->id, (int) ($m['createdAt'] ?? Time::nowMs()));
+
+                return ['status' => 'ok'];
+            }
+            $location = StockService::LOCATION;
             $mv = $this->stock->applyMovement($m['variantId'], (int) $m['qty'], $m['type'], $by, [
                 'id' => $m['id'], 'note' => (string) ($m['note'] ?? ''), 'refType' => $m['refType'] ?? null, 'refId' => $m['refId'] ?? null,
                 'allowNegative' => true, 'deviceId' => $device?->id, 'occurredAt' => (int) ($m['createdAt'] ?? Time::nowMs()),
@@ -258,7 +264,7 @@ class SyncService
      * @return array<string, mixed>
      */
     /**
-     * @param  bool  $vanStock  the delegate app asking for its own van rather than the shop's shelf
+     * @param  bool  $vanStock  what older delegate apps send to ask for their own van; delegates now share the shop stock
      */
     public function pull(User $actor, int $since, ?Device $device = null, bool $vanStock = false): array
     {
@@ -269,12 +275,9 @@ class SyncService
         $after = Time::at(max(0, $since - $overlap)); // in the app timezone, like the stored updated_at values it is compared with
         $showCost = $actor->can('prices.edit') || $actor->can('reports.financial');
 
-        // A delegate's phone carries its own van; a till carries the shop. The app says which it wants, because
-        // one person can be both — the owner account is a delegate *and* works the till, and the same laptop may
-        // be registered as one device. Asking is only ever a read, and the van is still worked out from who is
-        // asking, so a request cannot name someone else's van.
-        $van = $vanStock && DelegateService::isDelegate($actor);
-        $stockMap = $this->stock->map($van ? DelegateService::van($actor->id) : StockService::LOCATION);
+        // one stock for the shop and its delegates: the delegate app gets the shop's stock too (`$vanStock` is what
+        // older delegate apps ask for, and is answered the same way)
+        $stockMap = $this->stock->map(StockService::LOCATION);
 
         $changedProductIds = Product::where('updated_at', '>', $after)->pluck('id')
             ->merge(Variant::where('updated_at', '>', $after)->pluck('product_id'))
@@ -306,10 +309,11 @@ class SyncService
             // holds for it — a till whose browser storage was wiped must not reuse ST1-000001
             'device' => $device ? Present::device($device) : null,
             'counters' => $device ? self::deviceCounters($device->code) : null,
-            // a delegate's own van, requests and today's closing (so the phone knows what it can sell offline)
+            // a delegate's prices, requests and recent closings (the name is from when delegates carried a van of their
+            // own; the stock is the shop's, the same as `products` above)
             'van' => DelegateService::isDelegate($actor) ? [
-                'locationId' => DelegateService::van($actor->id),
-                'stock' => (object) $this->stock->map(DelegateService::van($actor->id)),
+                'locationId' => StockService::LOCATION,
+                'stock' => (object) $stockMap,
                 // this delegate's own selling prices, so the phone bills at them with no connection
                 'prices' => (object) DelegatePrice::forDelegate($actor->id),
                 'requests' => $this->delegates->requests($actor)->take(50)->map(fn ($x) => Present::stockRequest($x))->values()->all(),

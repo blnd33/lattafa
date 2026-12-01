@@ -172,16 +172,34 @@ class ReportCenter
         return Time::at($ms)->format('Y-m-d');
     }
 
-    /** Bills that count: everything in the window except voided ones. */
-    private function sales(int $from, int $to)
+    /** Every bill that counts, the shop's and the delegates': everything in the window except voided ones. */
+    private function allSales(int $from, int $to)
     {
         return DB::table('sales')->where('sales.status', '!=', 'voided')->whereBetween('sales.sold_at', [$from, $to]);
     }
 
-    /** Every sold line in the window, with what came back of it (net = sold − returned). */
-    private function items(int $from, int $to): Collection
+    /**
+     * The shop's own bills. Delegates' sales (in dollars, as a rule) are kept apart: they show only in the delegate
+     * reports and the Delegates section, never in the shop's takings, profit or days (the owner's decision, 1 December).
+     */
+    private function sales(int $from, int $to)
     {
-        return $this->sales($from, $to)->join('sale_items', 'sale_items.sale_id', '=', 'sales.id')
+        return $this->allSales($from, $to)->where('sales.channel', '!=', 'delegate');
+    }
+
+    /** A delegate's bills only. */
+    private function delegateBills(int $from, int $to)
+    {
+        return $this->allSales($from, $to)->where('sales.channel', 'delegate');
+    }
+
+    /**
+     * Every sold line in the window, with what came back of it (net = sold − returned). The shop's own, unless
+     * `$everyone` — stock reports count the delegates' sales too, because the shop and its delegates share one stock.
+     */
+    private function items(int $from, int $to, bool $everyone = false): Collection
+    {
+        return ($everyone ? $this->allSales($from, $to) : $this->sales($from, $to))->join('sale_items', 'sale_items.sale_id', '=', 'sales.id')
             ->leftJoin('products', 'products.id', '=', 'sale_items.product_id')
             ->select('sale_items.variant_id', 'sale_items.product_id', 'sale_items.name', 'sale_items.brand', 'sale_items.label', 'sale_items.sku',
                 'sale_items.qty', 'sale_items.returned_qty', 'sale_items.line_total_iqd', 'sale_items.unit_cost_iqd', 'sale_items.is_gift',
@@ -200,10 +218,12 @@ class ReportCenter
             });
     }
 
-    /** Money handed back in the window (store credit stays in the shop), per sale. */
+    /** Money handed back in the window on the shop's own bills (store credit stays in the shop), per sale. */
     private function refunds(int $from, int $to): Collection
     {
-        return DB::table('returns')->whereBetween('occurred_at', [$from, $to])->where('refund_method', '!=', 'store_credit')->get(['sale_id', 'refund_iqd', 'occurred_at']);
+        return DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
+            ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')
+            ->get(['returns.sale_id', 'returns.refund_iqd', 'returns.occurred_at']);
     }
 
     /** What the returned bottles had cost, per return day. */
@@ -211,6 +231,7 @@ class ReportCenter
     {
         return DB::table('return_items')->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->join('sale_items', fn ($j) => $j->on('sale_items.sale_id', '=', 'returns.sale_id')->on('sale_items.position', '=', 'return_items.sale_item_index'))
+            ->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
             ->whereBetween('returns.occurred_at', [$from, $to])
             ->get(['returns.occurred_at', 'sale_items.is_gift', DB::raw('sale_items.unit_cost_iqd * return_items.qty as cost')]);
     }
@@ -465,7 +486,7 @@ class ReportCenter
     private function commission(int $from, int $to): array
     {
         $people = User::with('role')->where('active', true)->orderBy('name')->get()->filter(fn (User $u) => DelegateService::isDelegate($u));
-        $sales = $this->sales($from, $to)->where('channel', 'delegate')->selectRaw('user_id, count(*) as n, coalesce(sum(total_iqd), 0) as t')->groupBy('user_id')->get()->keyBy('user_id');
+        $sales = $this->delegateBills($from, $to)->selectRaw('user_id, count(*) as n, coalesce(sum(total_iqd), 0) as t')->groupBy('user_id')->get()->keyBy('user_id');
         $refunds = DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', 'delegate')
             ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')
             ->selectRaw('sales.user_id, coalesce(sum(returns.refund_iqd), 0) as t')->groupBy('sales.user_id')->pluck('t', 'user_id');
@@ -489,7 +510,7 @@ class ReportCenter
      */
     private function delegateSales(int $from, int $to): array
     {
-        $sales = $this->sales($from, $to)->where('sales.channel', 'delegate')->leftJoin('customers', 'customers.id', '=', 'sales.customer_id')
+        $sales = $this->delegateBills($from, $to)->leftJoin('customers', 'customers.id', '=', 'sales.customer_id')
             ->orderByDesc('sales.sold_at')
             ->get(['sales.id', 'sales.number', 'sales.sold_at', 'sales.user_name', 'sales.customer_name', 'sales.total_iqd', 'sales.due_iqd', 'sales.exchange_rate', 'sales.currency',
                 'sales.lat', 'sales.lng', 'customers.city', 'customers.lat as shop_lat', 'customers.lng as shop_lng']);
@@ -635,7 +656,7 @@ class ReportCenter
         $shop = $this->stock->map();
         $vans = DB::table('stock')->where('location_id', 'like', 'van:%')->selectRaw('variant_id, coalesce(sum(qty), 0) as q')->groupBy('variant_id')->pluck('q', 'variant_id');
         $sold = [];
-        foreach ($this->items($from, $to) as $i) {
+        foreach ($this->items($from, $to, everyone: true) as $i) { // one stock: the delegates' sales move it too
             $sold[$i->variant_id] = ($sold[$i->variant_id] ?? 0) + $i->sold_qty;
         }
         $last = DB::table('sale_items')->join('sales', 'sales.id', '=', 'sale_items.sale_id')->where('sales.status', '!=', 'voided')

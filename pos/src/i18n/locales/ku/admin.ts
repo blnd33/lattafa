@@ -16,6 +16,8 @@ export const admin: Dict = {
   'sales.range_7d': '٧ ڕۆژ',
   'sales.range_30d': '٣٠ ڕۆژ',
   'sales.range_all': 'هەموو',
+  'sales.ch_store': 'دوکان',
+  'sales.ch_delegate': 'نوێنەران',
   'sales.status': 'دۆخ',
   'sales.all_statuses': 'هەموو دۆخەکان',
   'sales.status_completed': 'تەواوبووە',

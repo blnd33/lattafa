@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { PackagePlus, ShoppingBag, Tag } from 'lucide-react'
+import { ShoppingBag, Tag } from 'lucide-react'
 import { ProductImage } from '@/components/ui/Brand'
 import { Button } from '@/components/ui/Button'
 import { Chips } from '@/components/ui/Controls'
@@ -10,14 +10,14 @@ import { useUI } from '@/store/ui'
 import { unitPrice, type ShopItem } from '../field'
 import { useMeta, useShop } from '../hooks'
 import { Money, TopBar } from '../ui'
-import { AddStockSheet, MyPriceSheet } from './MyStock'
+import { MyPriceSheet } from './MyStock'
 
 type Filter = 'all' | 'mine' | 'low' | 'men' | 'women' | 'oud'
 const LOW = 2
 
 /**
- * The delegate's own stock: every perfume the shop sells, what he has of each (his own first), what he charges for
- * it, and the way to add more. A perfume added in Products shows up here at 0 by itself.
+ * The shop's stock as the delegate sees it: every perfume the shop sells, how many the shop has (one stock for the
+ * shop and its delegates — a delegate's sale comes off it like a till's), and what he charges for it.
  */
 export function StockScreen() {
   const t = useT()
@@ -29,7 +29,6 @@ export function StockScreen() {
   const usd = meta?.settings?.currency.usdEnabled ?? true
   const [q, setQ] = useState('')
   const [f, setF] = useState<Filter>('all')
-  const [adding, setAdding] = useState(false)
   const [pricing, setPricing] = useState<ShopItem | null>(null)
 
   const rows = useMemo(() => items.filter(({ product: p, variant: v, qty }) => {
@@ -82,11 +81,9 @@ export function StockScreen() {
       </ul>
 
       <div className="mx-4 my-4 space-y-2">
-        <Button variant="primary" size="lg" block icon={<PackagePlus className="size-5" />} onClick={() => setAdding(true)}>{t('dl.stock_up')}</Button>
         <Button variant="secondary" size="lg" block icon={<ShoppingBag className="size-5" />} onClick={() => nav('/sell')}>{t('dl.q_sale')}</Button>
       </div>
 
-      <AddStockSheet open={adding} onClose={() => setAdding(false)} onDone={() => setAdding(false)} />
       <MyPriceSheet item={pricing} onClose={() => setPricing(null)} onDone={() => setPricing(null)} />
     </div>
   )

@@ -16,6 +16,8 @@ export const admin: Dict = {
   'sales.range_7d': '7 days',
   'sales.range_30d': '30 days',
   'sales.range_all': 'All',
+  'sales.ch_store': 'Shop',
+  'sales.ch_delegate': 'Delegates',
   'sales.status': 'Status',
   'sales.all_statuses': 'All statuses',
   'sales.status_completed': 'Completed',

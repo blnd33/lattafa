@@ -16,6 +16,8 @@ export const admin: Dict = {
   'sales.range_7d': '7 أيام',
   'sales.range_30d': '30 يوماً',
   'sales.range_all': 'الكل',
+  'sales.ch_store': 'المتجر',
+  'sales.ch_delegate': 'المندوبون',
   'sales.status': 'الحالة',
   'sales.all_statuses': 'كل الحالات',
   'sales.status_completed': 'مكتملة',

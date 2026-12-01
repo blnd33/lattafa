@@ -219,24 +219,24 @@ tests/                       Feature (HTTP) + Unit (pricing, permissions)
   bill, then **"Where did you sell?"** — pick the shop (nearest first when the phone has GPS) or add a new one on the
   spot, or "not a shop" with a note of the place — choose cash / debt / partly paid, and finish. The phone's position is
   saved with the sale.
-* Delegates sell **out of their own stock** (their "van", `van:<delegate>`), which is **separate from the shop's
-  shelf**: Admin panel → Delegates → **Van → Add stock** puts bottles in a delegate's stock and never takes them off
-  the shop, and a delegate can add stock from the phone too. Every sale takes bottles off that delegate's stock and
-  never off the shop. **Remove stock** takes bottles off a delegate's stock (damaged, a miscount, sold elsewhere); only
-  when "put them back on the shop's shelf" is ticked do they go onto the shelf. Every perfume in Products is in each
-  delegate's stock list (at 0 until they have some), and each delegate can have **their own dollar price** per size
-  (Delegates → Prices, or from the phone), falling back to the shop's dollar list. The phone carries its own stock —
-  it asks for it with `GET /sync/pull?stock=van`, and the server works out whose from who is asking, so a phone can
-  never read or sell another's. A sale made with less stock than the phone last saw is still recorded (it happened out
-  there) and flagged for a manager.
+* **One stock for the shop and its delegates** (the owner's decision, 1 December): a delegate's sale takes bottles off
+  the shop's count exactly as a till's does, and the phone shows the shop's stock. There are no vans to load or unload;
+  the stock a delegate's phone used to add to "his own stock" is now noted in the activity log and not counted. Each
+  delegate can have **their own dollar price** per size (Delegates → Prices, or from the phone), falling back to the
+  shop's dollar list. A sale made with less stock than the phone last saw is still recorded (it happened out there) and
+  flagged for a manager. Stock requests from the phone are closed by a manager (`POST /stock-requests/{id}/fulfil`);
+  nothing moves in the stock when they are.
+* **Delegates' sales are kept apart from the shop's.** The shop's dashboard, reports (sales by day/product/brand/
+  category/seller, profit & loss) and the till's summary count only the shop's own bills. Delegates' sales are in
+  **Delegates** (today, the overview and the Sales tab, in dollars), **Reports → Delegate sales / Delegate commission**,
+  and under **Sales → Delegates**. Stock reports (slow sellers) still count them, because the stock is shared.
 * **Dollars or dinars:** each bill is shown and paid in USD (the default) or IQD at the shop's rate (Settings → currency).
   On a dollar bill each bottle is its price converted and rounded to 50 cents (36,000 IQD at 1,460 = $24.50), and the
   bill to 50 cents after a discount. Debts always stay in IQD. Debt payments can be taken in dollars too; the dollar
   notes handed over are kept with the payment.
 * The owner sees every delegate sale under **Delegates → Sales** (by day: shop, place, what, $ amount, map link) and in
   **Reports → Delegate sales** (any period, Excel / PDF, with a Google Maps link per sale).
-* Collections, GPS check-ins (`visits`) and new customers are recorded offline and synced. (The older van tools —
-  load/unload, stock requests — are still in the API but no longer used by the app.)
+* Collections, GPS check-ins (`visits`) and new customers are recorded offline and synced.
 * **Live location:** while a delegate is signed in and the app is open, the phone sends its position (every few minutes
   or after moving ~50 m; kept on the phone when there is no signal). The owner sees "last seen" on POS → Delegates and a
   map, the day's points and the route in Google Maps on the Location tab. A web page only gets GPS while it is on

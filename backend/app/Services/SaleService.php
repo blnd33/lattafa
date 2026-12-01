@@ -336,8 +336,8 @@ class SaleService
             if ($actor->id !== ($s['userId'] ?? null)) {
                 $flags[] = 'unknown_cashier';
             }
-            // a delegate sells out of their own van. The van is worked out from who sold it, never from a
-            // location the phone sent — otherwise a phone could name any location and take stock off it.
+            // a delegate sells the shop's own stock (one stock for the shop and its delegates); the location is
+            // never taken from the phone, so a phone cannot name a location and take stock off it
             $delegate = ($s['channel'] ?? 'store') === 'delegate';
             $rate = (int) ($s['exchangeRate'] ?? $cfg['currency']['rate']);
             if ($delegate && ! $actor->can('delegate.sell')) {
@@ -421,9 +421,9 @@ class SaleService
                 'points_redeemed' => (int) ($s['pointsRedeemed'] ?? 0), 'rate' => (int) ($s['exchangeRate'] ?? $cfg['currency']['rate']), 'note' => (string) ($s['note'] ?? ''),
                 'approved_by' => is_string($s['approvedBy'] ?? null) ? $s['approvedBy'] : null, 'device_id' => $device?->id ?? ($s['deviceId'] ?? null),
                 'sold_at' => (int) ($s['createdAt'] ?? Time::nowMs()), 'totals' => $totals,
-                // a delegate sells out of their own van, so the bottles come off that and never off the shop's shelf
+                // the channel keeps the delegate's sales apart in the reports; the bottles come off the shop's one stock
                 'channel' => $delegate ? 'delegate' : 'store',
-                'location_id' => $delegate ? DelegateService::van($actor->id) : StockService::LOCATION,
+                'location_id' => StockService::LOCATION,
                 'currency' => ($s['currency'] ?? 'IQD') === 'USD' ? 'USD' : 'IQD', ...self::place($s),
             ], allowNegativeStock: true, flags: $flags);
 

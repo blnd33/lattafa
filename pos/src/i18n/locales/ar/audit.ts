@@ -43,6 +43,8 @@ export const audit: Record<string, string> = {
   'act.delegate.van_unload': 'تفريغ السيارة',
   'act.delegate.request_stock': 'طلب مخزون',
   'act.delegate.request_cancel': 'إلغاء طلب مخزون',
+  'act.delegate.request_fulfil': 'تسليم طلب مخزون',
+  'act.delegate.stock_ignored': 'بضاعة أُضيفت من هاتف المندوب (لم تُحتسب)',
   'act.delegate.closing_submit': 'إرسال الإغلاق اليومي',
   'act.delegate.closing_approve': 'اعتماد الإغلاق اليومي',
   'act.delegate.cash_received': 'استلام النقد من مندوب',

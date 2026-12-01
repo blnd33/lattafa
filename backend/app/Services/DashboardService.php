@@ -49,7 +49,9 @@ class DashboardService
             'series' => $this->series($from, $now, $period === 'today' ? 'hour' : 'day'),
             'topProducts' => $this->topProducts($from, $now),
             'lowStock' => $actor->can('inventory.view') ? $this->lowStock() : null,
-            'delegates' => $actor->can('delegates.manage') ? $this->delegates($from, $now) : null,
+            // delegates' sales are kept apart from the shop's (the owner's decision, 1 December): they are in the
+            // Delegates section, in dollars, and not on this screen
+            'delegates' => null,
             'debts' => $actor->can('customers.view') ? $this->debts() : null,
             // cash the delegates took that the shop has not accepted yet
             'withDelegates' => $actor->can('delegates.manage') ? $this->withDelegates() : null,
@@ -66,10 +68,10 @@ class DashboardService
         ];
     }
 
-    /** Sales that count: everything in the window except voided bills. */
+    /** The shop's own sales that count: everything in the window except voided bills and delegates' sales. */
     private function sales(int $from, int $to): Builder
     {
-        return DB::table('sales')->where('sales.status', '!=', 'voided')->whereBetween('sales.sold_at', [$from, $to]);
+        return DB::table('sales')->where('sales.status', '!=', 'voided')->where('sales.channel', '!=', 'delegate')->whereBetween('sales.sold_at', [$from, $to]);
     }
 
     /** @return array<string, mixed> */
@@ -86,7 +88,8 @@ class DashboardService
         $count = $channels['store']['count'] + $channels['delegate']['count'];
         $revenue = $channels['store']['revenueIQD'] + $channels['delegate']['revenueIQD'];
         // money handed back (store credit stays in the shop, as in the sales report)
-        $refunds = (int) DB::table('returns')->whereBetween('occurred_at', [$from, $to])->where('refund_method', '!=', 'store_credit')->sum('refund_iqd');
+        $refunds = (int) DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
+            ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')->sum('returns.refund_iqd');
         $items = $this->sales($from, $to)->join('sale_items', 'sale_items.sale_id', '=', 'sales.id')
             // bottles sold leave out gifts; the cost counts every bottle that went out, gifts included
             ->selectRaw('coalesce(sum(case when sale_items.is_gift then 0 else sale_items.qty end), 0) as units, coalesce(sum(sale_items.unit_cost_iqd * sale_items.qty), 0) as cost,
@@ -100,6 +103,7 @@ class DashboardService
             $returnedCost = (int) DB::table('return_items')
                 ->join('returns', 'returns.id', '=', 'return_items.return_id')
                 ->join('sale_items', fn ($j) => $j->on('sale_items.sale_id', '=', 'returns.sale_id')->on('sale_items.position', '=', 'return_items.sale_item_index'))
+                ->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
                 ->whereBetween('returns.occurred_at', [$from, $to])
                 ->selectRaw('coalesce(sum(sale_items.unit_cost_iqd * return_items.qty), 0) as c')->value('c');
             $profit = $net - ((int) $items->cost - $returnedCost);
@@ -132,7 +136,7 @@ class DashboardService
         ];
     }
 
-    /** Takings per hour (today) or per day, shop and delegates apart — every bucket present, empty ones as 0. */
+    /** The shop's takings per hour (today) or per day — every bucket present, empty ones as 0 (`delegateIQD` stays 0). */
     private function series(int $from, int $to, string $unit): array
     {
         $buckets = [];
@@ -183,27 +187,6 @@ class DashboardService
             ->sortBy([['qty', 'asc'], ['sku', 'asc']])->values();
 
         return ['count' => $low->count(), 'items' => $low->take(8)->all()];
-    }
-
-    /** Every delegate, best seller first: sales and collections in the window, and when their phone was last seen. */
-    private function delegates(int $from, int $to): array
-    {
-        $people = User::with('role')->where('active', true)->orderBy('name')->get()->filter(fn (User $u) => DelegateService::isDelegate($u));
-        $ids = $people->pluck('id')->all();
-        if (! $ids) {
-            return [];
-        }
-        $sales = $this->sales($from, $to)->where('channel', 'delegate')->whereIn('user_id', $ids)
-            ->selectRaw('user_id, count(*) as n, coalesce(sum(total_iqd), 0) as revenue')->groupBy('user_id')->get()->keyBy('user_id');
-        $collected = DB::table('collections')->whereIn('user_id', $ids)->whereBetween('occurred_at', [$from, $to])
-            ->selectRaw('user_id, coalesce(sum(amount_iqd), 0) as amount')->groupBy('user_id')->pluck('amount', 'user_id');
-        $seen = DB::table('delegate_locations')->whereIn('user_id', $ids)->selectRaw('user_id, max(recorded_at) as at')->groupBy('user_id')->pluck('at', 'user_id');
-
-        return $people->map(fn (User $u) => [
-            'id' => $u->id, 'name' => $u->name, 'color' => $u->color,
-            'salesIQD' => (int) ($sales[$u->id]->revenue ?? 0), 'salesCount' => (int) ($sales[$u->id]->n ?? 0),
-            'collectedIQD' => (int) ($collected[$u->id] ?? 0), 'lastSeenAt' => isset($seen[$u->id]) ? (int) $seen[$u->id] : null,
-        ])->sortByDesc('salesIQD')->values()->all();
     }
 
     /** What the shop owes its suppliers: per currency, in dinars at today's rate, and the biggest balances. */

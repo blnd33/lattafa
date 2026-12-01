@@ -43,6 +43,8 @@ export const audit: Record<string, string> = {
   'act.delegate.van_unload': 'داگرتنی ئۆتۆمبێل',
   'act.delegate.request_stock': 'داواکاری کاڵا',
   'act.delegate.request_cancel': 'داواکاری کاڵا هەڵوەشایەوە',
+  'act.delegate.request_fulfil': 'داواکاری کاڵا ڕادەستکرا',
+  'act.delegate.stock_ignored': 'کاڵای زیادکراو لە مۆبایلی نوێنەر (نەژمێردرا)',
   'act.delegate.closing_submit': 'داخستنی ڕۆژانە نێردرا',
   'act.delegate.closing_approve': 'داخستنی ڕۆژانە پەسەند کرا',
   'act.delegate.cash_received': 'پارە لە نوێنەر وەرگیرا',

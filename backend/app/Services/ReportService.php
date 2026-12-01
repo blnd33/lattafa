@@ -22,7 +22,8 @@ class ReportService
             throw AppException::forbidden('reports.view');
         }
         $financial = $actor->can('reports.financial');
-        $sales = Sale::with('items')->where('status', '!=', 'voided')->whereBetween('sold_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
+        // the shop's own sales: delegates' (in dollars, as a rule) are kept apart, in the Delegates section
+        $sales = Sale::with('items')->where('status', '!=', 'voided')->where('channel', '!=', 'delegate')->whereBetween('sold_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
         $ids = $sales->pluck('id')->all();
         $returns = SaleReturn::with('items')->whereBetween('occurred_at', [$from, $to])->whereIn('sale_id', $ids)->get();
         $byId = $sales->keyBy('id');

@@ -58,7 +58,7 @@ class AdminPanelTest extends ApiTestCase
         $this->postJson('/api/v1/auth/login', ['username' => 'owner', 'password' => 'Owner1234', 'app' => 'nope'])->assertStatus(422);
     }
 
-    public function test_the_dashboard_adds_up_the_shop_and_the_delegates(): void
+    public function test_the_dashboard_adds_up_the_shop_and_leaves_the_delegates_out(): void
     {
         $this->shop();
         $now = Time::nowMs();
@@ -68,10 +68,9 @@ class AdminPanelTest extends ApiTestCase
         // today: a bill at the counter…
         $cashier = $this->cashierWithShift();
         $store = $this->checkout($khamrah, 2, [['method' => 'cash_iqd', 'tendered' => 2 * $khamrah->retail_iqd]])->assertCreated()->json('sale.totalIQD');
-        // …and one from a delegate's van
+        // …and one from a delegate, which is kept apart: it is in the Delegates section, in dollars
         $this->asOwner();
         $ahmed = $this->makeUser('Ahmed', 'ahmed', 'delegate', '5151');
-        $this->api('POST', "delegates/$ahmed/load", ['items' => [['variantId' => $khamrah->id, 'qty' => 5]]])->assertOk();
         $res = $this->api('POST', 'auth/pin-login', ['userId' => $ahmed, 'pin' => '5151', 'app' => 'delegate'], [])->assertOk();
         $this->auth = ['Authorization' => 'Bearer '.$res->json('token')];
         $this->push($this->syncedSale($ahmed, 'Ahmed', $khamrah, 1, $khamrah->wholesale_iqd, 'delegate', $now - 60_000));
@@ -82,18 +81,18 @@ class AdminPanelTest extends ApiTestCase
 
         $d = $this->api('GET', 'dashboard?period=today')->assertOk()->json();
         $this->assertSame(['count' => 1, 'revenueIQD' => $store], $d['channels']['store']);
-        $this->assertSame(['count' => 1, 'revenueIQD' => $khamrah->wholesale_iqd], $d['channels']['delegate']);
-        $this->assertSame(2, $d['totals']['count']);
-        $this->assertSame(3, $d['totals']['unitsSold']);
-        $revenue = $store + $khamrah->wholesale_iqd;
+        $this->assertSame(['count' => 0, 'revenueIQD' => 0], $d['channels']['delegate']);
+        $this->assertSame(1, $d['totals']['count']);
+        $this->assertSame(2, $d['totals']['unitsSold']);
+        $revenue = $store; // the delegate's bill is not the shop's takings
         $this->assertSame($revenue, $d['totals']['revenueIQD']);
-        $this->assertSame($revenue - 3 * $khamrah->cost_iqd, $d['totals']['profitIQD']); // the owner sees profit
+        $this->assertSame($revenue - 2 * $khamrah->cost_iqd, $d['totals']['profitIQD']); // the owner sees profit
         $this->assertSame(0, $d['previous']['count']);                                     // nothing yesterday by this time
         $this->assertSame('hour', $d['series']['unit']);
         $this->assertSame($revenue, collect($d['series']['points'])->sum(fn ($p) => $p['storeIQD'] + $p['delegateIQD']));
         $this->assertSame('Khamrah', $d['topProducts'][0]['name']['en']);
-        $this->assertSame(3, $d['topProducts'][0]['units']);
-        $this->assertSame(['Ahmed', $khamrah->wholesale_iqd, 1], [$d['delegates'][0]['name'], $d['delegates'][0]['salesIQD'], $d['delegates'][0]['salesCount']]);
+        $this->assertSame(2, $d['topProducts'][0]['units']);
+        $this->assertNull($d['delegates']);
         $owing = Customer::where('active', true)->where('balance_iqd', '>', 0);
         $this->assertSame([(int) $owing->sum('balance_iqd'), $owing->count()], [$d['debts']['totalIQD'], $d['debts']['customers']]);
         $low = DB::table('variants')->where('active', true)->get()->filter(fn ($v) => (int) DB::table('stock')->where('variant_id', $v->id)->where('location_id', 'loc-store')->value('qty') <= $v->min_stock)->count();
@@ -101,7 +100,7 @@ class AdminPanelTest extends ApiTestCase
         $this->assertSame(['openRequests' => 0, 'pendingClosings' => 0, 'salesToReview' => DB::table('sales')->where('needs_review', true)->count(), 'ordersWaiting' => 0], $d['attention']);
 
         $w = $this->api('GET', 'dashboard?period=week')->assertOk()->json();
-        $this->assertSame(3, $w['totals']['count']);                 // + the bill from three days ago
+        $this->assertSame(2, $w['totals']['count']);                 // + the bill from three days ago
         $this->assertSame('day', $w['series']['unit']);
         $this->assertCount(7, $w['series']['points']);
         $this->assertSame(Time::at($now)->format('Y-m-d'), end($w['series']['points'])['key']);
@@ -116,7 +115,7 @@ class AdminPanelTest extends ApiTestCase
         $this->asOwner();
         $after = $this->api('GET', 'dashboard?period=today')->json('totals');
         $this->assertSame($khamrah->retail_iqd, $after['refundsIQD']);
-        $this->assertSame($revenue - $khamrah->retail_iqd - 2 * $khamrah->cost_iqd, $after['profitIQD']);
+        $this->assertSame($revenue - $khamrah->retail_iqd - $khamrah->cost_iqd, $after['profitIQD']);
     }
 
     public function test_a_flagged_sale_is_checked_once_and_leaves_the_list(): void

@@ -16,10 +16,10 @@ import { fmt, fmtUSD } from '@/lib/money'
 import { useCan } from '@/hooks/useAuth'
 import { useSession } from '@/store/session'
 import { useUI } from '@/store/ui'
-import { ago, change, freshness, greeting, longDate, plural } from '../lib'
+import { change, greeting, longDate, plural } from '../lib'
 import { Money } from '../money'
 import { getDashboard, receiveCash, type Dashboard, type Period, type WithDelegates } from './api'
-import { DELEGATE_BG, SalesChart, SplitRing, STORE_BG } from './charts'
+import { SalesChart } from './charts'
 
 const FALLBACK_ART = { c1: '#E9CD8A', c2: '#B8892F', shape: 'rect' } as const
 
@@ -104,26 +104,14 @@ function Body({ d }: { d: Dashboard }) {
       </div>
       {wd && <CashWithDelegates open={cashOpen} onClose={() => setCashOpen(false)} wd={wd} />}
 
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">{t('ap.chart_title')} <span className="text-sm font-normal text-fg-2">· {t(d.series.unit === 'hour' ? 'ap.chart_hours' : 'ap.chart_days')}</span></h2>
-            <div className="flex items-center gap-4 text-xs text-fg-2">
-              <span className="flex items-center gap-1.5"><span className={cn('size-2.5 rounded-full', STORE_BG)} />{t('ap.shop')}</span>
-              <span className="flex items-center gap-1.5"><span className={cn('size-2.5 rounded-full', DELEGATE_BG)} />{t('ap.delegates')}</span>
-            </div>
-          </div>
-          {d.totals.count === 0 ? <EmptyState title={t('ap.no_sales')} className="py-16" /> : <SalesChart series={d.series} />}
-        </Card>
-        <Card>
-          <h2 className="mb-4 font-semibold">{t('ap.split_title')}</h2>
-          <SplitRing channels={d.channels} />
-        </Card>
-      </div>
+      {/* the shop's own sales only: delegates' sales are in the Delegates section, in dollars */}
+      <Card>
+        <h2 className="mb-3 font-semibold">{t('ap.chart_title')} <span className="text-sm font-normal text-fg-2">· {t(d.series.unit === 'hour' ? 'ap.chart_hours' : 'ap.chart_days')}</span></h2>
+        {d.totals.count === 0 ? <EmptyState title={t('ap.no_sales')} className="py-16" /> : <SalesChart series={d.series} />}
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <TopProducts d={d} />
-        {d.delegates && <Delegates rows={d.delegates} />}
         <Attention d={d} />
         {d.lowStock && <LowStock low={d.lowStock} />}
         {(d.debts || d.suppliers) && <Debts debts={d.debts} suppliers={d.suppliers} />}
@@ -249,35 +237,6 @@ function TopProducts({ d }: { d: Dashboard }) {
             </li>
           ))}
         </ol>
-      )}
-    </Card>
-  )
-}
-
-function Delegates({ rows }: { rows: NonNullable<Dashboard['delegates']> }) {
-  const t = useT()
-  return (
-    <Card>
-      <CardHead title={t('ap.leader_title')} icon={<Truck className="size-5 text-gold-text" />} to="/delegates" className="mb-3" />
-      {!rows.length ? <p className="py-6 text-center text-sm text-fg-2">{t('ap.no_delegates')}</p> : (
-        <ul className="divide-y divide-line">
-          {rows.slice(0, 6).map((r) => (
-            <li key={r.id} className="flex items-center gap-3 py-2.5">
-              <span className="relative">
-                <Avatar name={r.name} color={r.color} size={38} />
-                <span className={cn('absolute -bottom-0.5 -end-0.5 size-3 rounded-full ring-2 ring-surface', freshness(r.lastSeenAt))} aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{r.name}</div>
-                <div className="truncate text-xs text-fg-2">{r.lastSeenAt ? t('dlg.last_seen', { ago: ago(r.lastSeenAt, t) }) : t('dlg.never_seen')}</div>
-              </div>
-              <div className="text-end">
-                <Amt n={r.salesIQD} className="text-sm font-semibold" />
-                <div className="text-xs text-fg-2">{r.collectedIQD > 0 ? t('ap.collected', { amount: fmt(r.collectedIQD) }) : plural(t, r.salesCount, 'ap.bill_1', 'ap.bills_n')}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
       )}
     </Card>
   )

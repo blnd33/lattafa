@@ -74,7 +74,9 @@ export function SalesChart({ series }: { series: Dashboard['series'] }) {
           const x = slotX(i) + (slot - barW) / 2
           const hs = base - y(p.storeIQD)
           const hd = base - y(p.delegateIQD)
-          const tip = `${label(p)} — ${t('ap.shop')}: ${fmt(p.storeIQD)} · ${t('ap.delegates')}: ${fmt(p.delegateIQD)} ${t('unit.iqd')}`
+          const tip = p.delegateIQD > 0
+            ? `${label(p)} — ${t('ap.shop')}: ${fmt(p.storeIQD)} · ${t('ap.delegates')}: ${fmt(p.delegateIQD)} ${t('unit.iqd')}`
+            : `${label(p)} — ${fmt(p.storeIQD)} ${t('unit.iqd')}`
           return (
             <g key={p.key}>
               <title>{tip}</title>

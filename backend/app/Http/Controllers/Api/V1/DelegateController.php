@@ -9,7 +9,7 @@ use App\Support\Time;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Field sales: vans, stock requests, visits and daily closings. */
+/** Field sales: prices, stock requests, visits and daily closings (delegates sell the shop's own stock). */
 class DelegateController extends Controller
 {
     public function __construct(private DelegateService $delegates) {}
@@ -20,12 +20,6 @@ class DelegateController extends Controller
     public function index(Request $r): JsonResponse
     {
         return response()->json(['delegates' => $this->delegates->overview($r->user())]);
-    }
-
-    public function van(Request $r, string $id): JsonResponse
-    {
-        // ?all=1: every perfume on sale, the ones he does not carry at 0
-        return response()->json(['items' => $this->delegates->vanStock($r->user(), $id, $r->boolean('all'))]);
     }
 
     /** Everything one delegate did over a stretch of days — sales, collections, what is owed, shops, perfumes. */
@@ -55,21 +49,6 @@ class DelegateController extends Controller
         return response()->json(['changed' => $this->delegates->setPrices($r->user(), $id, $d['prices'])]);
     }
 
-    public function load(Request $r, string $id): JsonResponse
-    {
-        $d = $r->validate(self::ITEMS + ['requestId' => ['nullable', 'uuid']]);
-
-        return response()->json($this->delegates->load($r->user(), $id, $d['items'], $d['note'] ?? '', $d['requestId'] ?? null));
-    }
-
-    public function unload(Request $r, string $id): JsonResponse
-    {
-        $d = $r->validate(self::ITEMS + ['toShop' => ['nullable', 'boolean']]);
-
-        // toShop: the bottles go back on the shop's shelf; without it they only come off his stock
-        return response()->json($this->delegates->unload($r->user(), $id, $d['items'], $d['note'] ?? '', (bool) ($d['toShop'] ?? false)));
-    }
-
     public function requests(Request $r): JsonResponse
     {
         $status = in_array($r->query('status'), ['open', 'fulfilled', 'cancelled'], true) ? $r->query('status') : null;
@@ -82,6 +61,12 @@ class DelegateController extends Controller
         $d = $r->validate(self::ITEMS + ['id' => ['nullable', 'uuid']]);
 
         return response()->json(['request' => Present::stockRequest($this->delegates->createRequest($r->user(), $d['items'], $d['note'] ?? '', $d['id'] ?? null))], 201);
+    }
+
+    /** Manager: the stock was handed over (nothing moves — the shop and its delegates share one stock). */
+    public function fulfilRequest(Request $r, string $id): JsonResponse
+    {
+        return response()->json(['request' => Present::stockRequest($this->delegates->fulfilRequest($r->user(), $id))]);
     }
 
     public function cancelRequest(Request $r, string $id): JsonResponse

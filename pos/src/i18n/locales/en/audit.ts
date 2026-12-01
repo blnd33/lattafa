@@ -43,6 +43,8 @@ export const audit: Record<string, string> = {
   'act.delegate.van_unload': 'Van unloaded',
   'act.delegate.request_stock': 'Stock requested',
   'act.delegate.request_cancel': 'Stock request cancelled',
+  'act.delegate.request_fulfil': 'Stock request handed over',
+  'act.delegate.stock_ignored': 'Stock added on a delegate\'s phone (not counted)',
   'act.delegate.closing_submit': 'Daily closing sent',
   'act.delegate.closing_approve': 'Daily closing approved',
   'act.delegate.cash_received': 'Cash received from a delegate',

@@ -10,7 +10,9 @@ import { pullNow } from './sync'
 
 export interface DelegateRow {
   id: string; name: string; color: string; active: boolean; lastLoginAt: number | null
-  vanUnits: number; vanValueIQD: number; todaySalesIQD: number; todaySalesCount: number; todayCollectionsIQD: number; todayVisits: number
+  todaySalesIQD: number; todaySalesCount: number; todayCollectionsIQD: number; todayVisits: number
+  /** today's sales in the currency they were made in: dollars, as a rule (older servers send only the dinar total) */
+  todaySales?: { usd: number; iqd: number }
   openRequests: number; pendingClosings: number
   /** where the phone was last seen (live location), or null */
   lastLocation: LocationPoint | null

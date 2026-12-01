@@ -244,38 +244,6 @@ export async function collect(customerId: string, amount: number, method: Paymen
 export interface NewCustomer { name: string; phone: string; type: CustomerType; city: string; notes: string; position: Position | null }
 
 /**
- * Stock this delegate put into their own van.
- *
- * Queued like a sale, so it works with no signal and reaches the server when there is one. The van goes up here
- * straight away; the server puts the same quantity into `van:<them>` when the movement arrives, and until then a
- * pull adds it back on top rather than losing it.
- *
- * It is their own count, not the shop's record of what it handed over — the admin panel shows who added each lot.
- */
-export async function addStock(variantId: string, qty: number, note = ''): Promise<void> {
-  const actor = requireActor()
-  if (!hasPerm(actor.permissions, 'delegate.sell')) throw new AppError('forbidden')
-  if (!Number.isFinite(qty) || qty === 0) throw new AppError('invalid_quantity')
-
-  const row = {
-    id: uuid(),
-    variantId,
-    qty: Math.trunc(qty),
-    type: 'purchase' as const,
-    userId: actor.id,
-    note: note.trim(),
-    createdAt: Date.now(),
-  }
-
-  await ddb.transaction('rw', [ddb.movements, ddb.stock, ddb.outbox], async () => {
-    await ddb.movements.put(row)
-    const have = (await ddb.stock.get(variantId))?.qty ?? 0
-    await ddb.stock.put({ variantId, qty: have + row.qty })
-  })
-  await queue('stock_movement', row.id)
-}
-
-/**
  * This delegate's own selling price for a size, in whole US cents. `null` goes back to the shop's dollar list.
  *
  * Unlike stocking up this needs a connection: a price is a setting rather than something that happened, and the

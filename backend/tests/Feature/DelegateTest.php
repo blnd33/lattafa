@@ -12,11 +12,6 @@ use Tests\ApiTestCase;
 /** Field sales: delegates sell the shop's stock (in dollars or dinars, with where), visits, the daily closing — and the older van tools. */
 class DelegateTest extends ApiTestCase
 {
-    private function van(string $delegateId, Variant $v): int
-    {
-        return (int) \DB::table('stock')->where('variant_id', $v->id)->where('location_id', 'van:'.$delegateId)->value('qty');
-    }
-
     /** A delegate account; the session stays as the owner. */
     private function delegate(string $pin = '5151', string $username = 'ahmed', string $name = 'Ahmed'): string
     {
@@ -27,12 +22,6 @@ class DelegateTest extends ApiTestCase
     {
         $res = $this->api('POST', 'auth/pin-login', ['userId' => $id, 'pin' => $pin, 'app' => 'delegate'], [])->assertOk();
         $this->auth = ['Authorization' => 'Bearer '.$res->json('token')];
-    }
-
-    /** Puts bottles in a delegate's van, as a manager would before sending them out. */
-    private function loadVan(string $delegateId, Variant $v, int $qty = 10): void
-    {
-        $this->api('POST', "delegates/$delegateId/load", ['items' => [['variantId' => $v->id, 'qty' => $qty]]])->assertOk();
     }
 
     /** A sale exactly as the delegate app stores it. */
@@ -77,118 +66,93 @@ class DelegateTest extends ApiTestCase
         $this->assertSame('DL1', $r->json('device.code'));
     }
 
-    public function test_a_delegates_stock_is_his_own_and_never_touches_the_shop_shelf(): void
+    public function test_the_shop_and_its_delegates_share_one_stock(): void
     {
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah'); // 14 in the shop
 
-        // adding to his stock leaves the shop's shelf exactly as it was — even more than the shop holds
-        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 5]], 'note' => 'morning'])->assertOk()->assertJsonPath('units', 5);
-        $this->assertSame([14, 5], [$this->stockOf($v), $this->van($id, $v)]);
-        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 50]]])->assertOk();
-        $this->assertSame([14, 55], [$this->stockOf($v), $this->van($id, $v)]);
+        // there are no vans to load or unload any more
+        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 5]]])->assertNotFound();
+        $this->api('POST', "delegates/$id/unload", ['items' => [['variantId' => $v->id, 'qty' => 5]]])->assertNotFound();
+        $this->api('GET', "delegates/$id/van")->assertNotFound();
 
-        $row = collect($this->api('GET', 'delegates')->assertOk()->json('delegates'))->firstWhere('id', $id);
-        $this->assertSame([55, 55 * $v->wholesale_iqd], [$row['vanUnits'], $row['vanValueIQD']]);
-        $this->assertSame(55, $this->api('GET', "delegates/$id/van")->json('items.0.qty'));
-
-        // taking stock off him: by default only off his stock; with toShop, back onto the shelf
-        $this->api('POST', "delegates/$id/unload", ['items' => [['variantId' => $v->id, 'qty' => 50]], 'note' => 'miscount'])->assertOk();
-        $this->assertSame([14, 5], [$this->stockOf($v), $this->van($id, $v)]);
-        $this->api('POST', "delegates/$id/unload", ['items' => [['variantId' => $v->id, 'qty' => 2]], 'toShop' => true])->assertOk();
-        $this->assertSame([16, 3], [$this->stockOf($v), $this->van($id, $v)]);
-        $this->api('POST', "delegates/$id/unload", ['items' => [['variantId' => $v->id, 'qty' => 9]]])->assertStatus(422)->assertJsonPath('error.code', 'insufficient_stock');
-
-        // his van's history explains every bottle: received, taken off, handed back
-        $inVan = \App\Models\StockMovement::where('location_id', 'van:'.$id)->orderBy('occurred_at')->get(['type', 'qty', 'ref_type']);
-        $this->assertSame([['purchase', 5, 'van_load'], ['purchase', 50, 'van_load'], ['adjustment', -50, 'van_remove'], ['transfer_out', -2, 'van_unload']],
-            $inVan->map(fn ($m) => [$m->type, (int) $m->qty, $m->ref_type])->all());
-    }
-
-    public function test_every_perfume_appears_in_a_delegates_stock_list(): void
-    {
-        $this->shop();
-        $id = $this->delegate();
-        $v = $this->variantOf('Khamrah');
-        $this->loadVan($id, $v, 4);
-
-        // only what he carries, by default
-        $this->assertSame([$v->id], array_column($this->api('GET', "delegates/$id/van")->json('items'), 'variantId'));
-
-        // every perfume on sale with ?all=1 — what he carries first, the rest at 0
-        $all = $this->api('GET', "delegates/$id/van?all=1")->assertOk()->json('items');
-        $onSale = \App\Models\Variant::where('active', true)->where('is_tester', false)->whereHas('product', fn ($q) => $q->where('active', true))->count();
-        $this->assertCount($onSale, $all);
-        $this->assertSame([$v->id, 4], [$all[0]['variantId'], $all[0]['qty']]);
-        $this->assertSame(0, $all[1]['qty']);
-    }
-
-    public function test_only_managers_load_vans_and_a_delegate_sees_only_their_own(): void
-    {
-        $this->shop();
-        $a = $this->delegate();
-        $b = $this->delegate('5252', 'sara', 'Sara');
-        $v = $this->variantOf('Khamrah');
-        $this->asDelegate($a);
-        $this->api('POST', "delegates/$a/load", ['items' => [['variantId' => $v->id, 'qty' => 1]]])->assertStatus(403);
-        $this->api('GET', "delegates/$a/van")->assertOk();
-        $this->api('GET', "delegates/$b/van")->assertStatus(403);
-        $this->api('GET', 'delegates')->assertStatus(403);
-    }
-
-    public function test_a_delegate_sale_comes_out_of_their_own_van_at_wholesale_price(): void
-    {
-        $this->shop();
-        $id = $this->delegate();
-        $v = $this->variantOf('Khamrah'); // 14 in the shop
-
-        // he is given 5 of his own: the shop keeps its 14
-        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 5]]])->assertOk();
-        $this->assertSame([14, 5], [$this->stockOf($v), $this->vanOf($v, $id)]);
-
+        // a delegate's sale comes off the shop's count, like a till's — and keeps its own channel
         $this->asDelegate($id);
         $sale = $this->delegateSale($id, $v, 3, $v->wholesale_iqd);
         $r = $this->push([['entity' => 'sale', 'id' => $sale['id'], 'data' => $sale]]);
         $this->assertSame(['ok', []], [$r[0]['status'], $r[0]['flags']]); // wholesale is a valid list price for a delegate
-
-        // the van paid for it, and the shop's shelf never moved
-        $this->assertSame([14, 2], [$this->stockOf($v), $this->vanOf($v, $id)]);
+        $this->assertSame([11, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
         $stored = Sale::find($sale['id']);
-        $this->assertSame(['delegate', 'van:'.$id, 'IQD'], [$stored->channel, $stored->location_id, $stored->currency]);
+        $this->assertSame(['delegate', 'loc-store', 'IQD'], [$stored->channel, $stored->location_id, $stored->currency]);
 
-        // more than the van holds: still recorded (it was sold out there), flagged for a manager
-        $over = $this->delegateSale($id, $v, 5, $v->wholesale_iqd);
+        // more than the shop holds: still recorded (it was sold out there), flagged for a manager
+        $over = $this->delegateSale($id, $v, 15, $v->wholesale_iqd);
         $r = $this->push([['entity' => 'sale', 'id' => $over['id'], 'data' => $over]]);
         $this->assertContains('negative_stock', $r[0]['flags']);
-        $this->assertSame([14, -3], [$this->stockOf($v), $this->vanOf($v, $id)], 'the van goes short, never the shop');
+        $this->assertSame(-4, $this->stockOf($v));
 
-        // voiding it puts the bottles back in the van it left
+        // voiding it puts the bottles back on the shop's count
         $this->asOwner();
         $this->api('POST', "sales/{$over['id']}/void", ['reason' => 'wrong customer'])->assertOk();
-        $this->assertSame([14, 2], [$this->stockOf($v), $this->vanOf($v, $id)]);
+        $this->assertSame([11, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
     }
 
-    public function test_a_delegates_phone_carries_its_own_van_and_a_till_carries_the_shop(): void
+    public function test_a_delegates_old_van_is_merged_into_the_shop_stock(): void
+    {
+        $this->shop();
+        $id = $this->delegate();
+        $v = $this->variantOf('Khamrah'); // 14 in the shop
+        $asad = $this->variantOf('Asad');
+        $asadShop = $this->stockOf($asad);
+        // as an older version left it: 6 Khamrah of his own, and 2 Asad sold beyond what was in his van
+        \DB::table('stock')->insert([
+            ['variant_id' => $v->id, 'location_id' => 'van:'.$id, 'qty' => 6, 'created_at' => now(), 'updated_at' => now()],
+            ['variant_id' => $asad->id, 'location_id' => 'van:'.$id, 'qty' => -2, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $sale = $this->delegateSale($id, $v, 1, $v->wholesale_iqd);
+        $this->asDelegate($id);
+        $this->push([['entity' => 'sale', 'id' => $sale['id'], 'data' => $sale]]);
+        Sale::whereKey($sale['id'])->update(['location_id' => 'van:'.$id]);
+        \DB::table('stock')->where('variant_id', $v->id)->where('location_id', 'loc-store')->increment('qty'); // that sale had come off the van
+
+        (require database_path('migrations/2026_12_01_100001_merge_delegate_stock_into_the_shop.php'))->up();
+
+        $this->assertSame([20, 0], [$this->stockOf($v), $this->vanOf($v, $id)], 'his 6 are added to the shop\'s 14');
+        $this->assertSame([$asadShop - 2, 0], [$this->stockOf($asad), $this->vanOf($asad, $id)], 'bottles he sold beyond his van leave the shop');
+        $this->assertSame('loc-store', Sale::find($sale['id'])->location_id);
+        $moves = \App\Models\StockMovement::where('ref_type', 'van_merge')->where('variant_id', $v->id)->orderBy('qty')->get(['location_id', 'type', 'qty', 'balance_after']);
+        $this->assertSame([['van:'.$id, 'transfer_out', -6, 0], ['loc-store', 'transfer_in', 6, 20]],
+            $moves->map(fn ($m) => [$m->location_id, $m->type, (int) $m->qty, (int) $m->balance_after])->all());
+
+        // voiding the old sale now puts its bottle back on the shop's count, not into an empty van
+        $this->asOwner();
+        $this->api('POST', "sales/{$sale['id']}/void", ['reason' => 'test'])->assertOk();
+        $this->assertSame([21, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
+    }
+
+    public function test_only_managers_see_the_team_and_close_requests(): void
+    {
+        $this->shop();
+        $a = $this->delegate();
+        $this->asDelegate($a);
+        $this->api('GET', 'delegates')->assertStatus(403);
+        $this->api('POST', 'stock-requests/'.Str::uuid().'/fulfil')->assertStatus(403);
+    }
+
+    public function test_a_delegates_phone_sees_the_shop_stock(): void
     {
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
-        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 5]]])->assertOk();
 
-        // the same perfume, pulled onto a delegate's phone: the number is the van's
+        // the phone (which still asks for its "van") and a till see the same number: the shop's
         $this->asDelegate($id);
         $onPhone = collect($this->api('GET', 'sync/pull?stock=van')->assertOk()->json('products'))->firstWhere('id', $v->product_id);
-        $this->assertSame(5, collect($onPhone['variants'])->firstWhere('id', $v->id)['stock'], 'the phone sees its van');
-
-        // the same delegate at a till asks for the shop and gets it
-        $sameUserAtTill = collect($this->api('GET', 'sync/pull')->assertOk()->json('products'))->firstWhere('id', $v->product_id);
-        $this->assertSame(14, collect($sameUserAtTill['variants'])->firstWhere('id', $v->id)['stock']); // his 5 never left the shelf
-
-        // and at the till it is the shop's shelf
+        $this->assertSame(14, collect($onPhone['variants'])->firstWhere('id', $v->id)['stock']);
         $this->asOwner();
         $atTill = collect($this->api('GET', 'sync/pull')->assertOk()->json('products'))->firstWhere('id', $v->product_id);
-        $this->assertSame(14, collect($atTill['variants'])->firstWhere('id', $v->id)['stock'], 'the till sees the shop');
+        $this->assertSame(14, collect($atTill['variants'])->firstWhere('id', $v->id)['stock']);
     }
 
     public function test_a_dollar_bill_uses_dollar_prices_and_keeps_where_it_was_sold(): void
@@ -197,7 +161,6 @@ class DelegateTest extends ApiTestCase
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
         $noor = $this->customerNamed('Al-Noor Perfumes');
-        $this->loadVan($id, $v);   // a delegate sells from their van, so it has to hold something
         $this->asDelegate($id);
 
         // 36,000 IQD at 1,460 is $24.66 → $24.50 a bottle (35,770): two are $49
@@ -230,9 +193,6 @@ class DelegateTest extends ApiTestCase
         $v = $this->variantOf('Khamrah');
         $v->update(['wholesale_usd_cents' => 2370]); // the shop's dollar price list: $23.70 to shops
         $plain = $this->variantOf('Asad');
-        // a delegate sells from their van, so it has to hold both of the sizes sold below
-        $this->loadVan($id, $v, 2);
-        $this->loadVan($id, $plain, 1);
         $this->asDelegate($id);
 
         // $23.70 × 1,460 = 34,602 a bottle — exact to the cent, not nudged to the nearest half dollar
@@ -289,11 +249,12 @@ class DelegateTest extends ApiTestCase
         $this->assertContains('not_a_delegate', $r[0]['flags']);
     }
 
-    public function test_stock_requests_are_created_offline_and_fulfilled_by_loading_the_van(): void
+    public function test_stock_requests_are_created_offline_and_closed_by_a_manager(): void
     {
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Asad');
+        $shop = $this->stockOf($v);
         $this->asDelegate($id);
         $req = ['id' => (string) Str::uuid(), 'userId' => $id, 'items' => [['variantId' => $v->id, 'qty' => 6]], 'note' => 'Zakho shops', 'createdAt' => (int) (microtime(true) * 1000)];
         $this->assertSame('ok', $this->push([['entity' => 'stock_request', 'id' => $req['id'], 'data' => $req]])[0]['status']);
@@ -304,9 +265,10 @@ class DelegateTest extends ApiTestCase
 
         $this->asOwner();
         $this->assertSame(1, collect($this->api('GET', 'delegates')->json('delegates'))->firstWhere('id', $id)['openRequests']);
-        $this->api('POST', "delegates/$id/load", ['items' => $req['items'], 'requestId' => $req['id']])->assertOk();
+        $this->api('POST', "stock-requests/{$req['id']}/fulfil")->assertOk()->assertJsonPath('request.status', 'fulfilled');
         $this->assertSame('fulfilled', $this->api('GET', 'stock-requests')->json('requests.0.status'));
-        $this->assertSame(6, $this->van($id, $v));
+        $this->assertSame($shop, $this->stockOf($v), 'one stock: handing bottles over moves nothing');
+        $this->api('POST', "stock-requests/{$req['id']}/fulfil")->assertStatus(422)->assertJsonPath('error.code', 'request_closed');
     }
 
     public function test_visits_record_gps_and_pin_the_shop_on_the_map(): void
@@ -365,7 +327,6 @@ class DelegateTest extends ApiTestCase
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
         $noor = $this->customerNamed('Al-Noor Perfumes');
-        $this->loadVan($id, $v);   // a delegate sells from their van, so it has to hold something
         $this->asDelegate($id);
 
         // a dollar bill: 2 × 36,000 = 72,000 rounded to whole dollars at 1,460 → $49 = 71,540 (rounding −460)
@@ -436,17 +397,16 @@ class DelegateTest extends ApiTestCase
         $this->api('GET', "delegates/$id/locations")->assertStatus(403);
     }
 
-    public function test_a_delegate_pull_carries_their_van(): void
+    public function test_a_delegate_pull_carries_their_prices_and_the_shop_stock(): void
     {
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Yara');
-        $this->api('POST', "delegates/$id/load", ['items' => [['variantId' => $v->id, 'qty' => 7]]])->assertOk();
         $this->asDelegate($id);
         $van = $this->api('GET', 'sync/pull')->assertOk()->json('van');
-        $this->assertSame('van:'.$id, $van['locationId']);
-        $this->assertSame(7, $van['stock'][$v->id]);
-        // a store cashier gets no van block
+        $this->assertSame('loc-store', $van['locationId']);
+        $this->assertSame($this->stockOf($v), $van['stock'][$v->id]);
+        // a store cashier gets no delegate block
         $this->asOwner();
         $cashier = $this->makeUser('Ali', 'alii', 'cashier', '3333');
         $this->asUser($cashier, '3333');
@@ -479,7 +439,6 @@ class DelegateTest extends ApiTestCase
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
-        $this->loadVan($id, $v, 5);
 
         $this->asDelegate($id);
         $this->api('PUT', "delegates/$id/prices", ['prices' => [$v->id => 2850]])->assertOk()->assertJsonPath('changed', 1);
@@ -497,7 +456,6 @@ class DelegateTest extends ApiTestCase
         $honar = $this->delegate();
         $other = $this->delegate('6262', 'sheraz', 'Sheraz');
         $v = $this->variantOf('Khamrah');
-        $this->loadVan($other, $v, 5);
 
         // Honar prices it at $28.50; Sheraz has no price of their own
         $this->asDelegate($honar);
@@ -520,24 +478,21 @@ class DelegateTest extends ApiTestCase
         $row = collect($this->api('GET', "delegates/$id/prices")->assertOk()->json('items'))->firstWhere('variantId', $v->id);
         $this->assertSame([2850, 2000], [$row['ownCents'], $row['shopCents']], 'their own, and what they fall back to');
 
-        // taken away: the row goes, and the shop's list applies again. With an empty van and no price of their
-        // own there is nothing left to list for that size, which is the fallback showing as itself.
+        // taken away: the shop's list applies again. The shop has it in stock, so it is still listed — at the
+        // shop's figure until they say otherwise, with the shop's count
         $this->api('PUT', "delegates/$id/prices", ['prices' => [$v->id => null]])->assertOk()->assertJsonPath('changed', 1);
-        $this->assertNull(collect($this->api('GET', "delegates/$id/prices")->assertOk()->json('items'))->firstWhere('variantId', $v->id));
-
-        // once they carry it, it is listed again — priced at the shop's figure until they say otherwise
-        $this->loadVan($id, $v, 3);
         $back = collect($this->api('GET', "delegates/$id/prices")->assertOk()->json('items'))->firstWhere('variantId', $v->id);
-        $this->assertSame([null, 2000, 3], [$back['ownCents'], $back['shopCents'], $back['qty']]);
+        $this->assertSame([null, 2000, $this->stockOf($v)], [$back['ownCents'], $back['shopCents'], $back['qty']]);
     }
 
-    public function test_a_delegate_stocking_up_fills_their_own_van_and_never_the_shop(): void
+    public function test_stock_a_delegates_phone_adds_is_noted_and_not_counted(): void
     {
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
         $shopHas = $this->stockOf($v);
 
+        // an older delegate app still queues "add to my stock": accepted so it leaves the phone, and not counted
         $this->asDelegate($id);
         $movement = [
             'id' => (string) Str::uuid(), 'variantId' => $v->id, 'qty' => 20, 'type' => 'purchase',
@@ -545,8 +500,8 @@ class DelegateTest extends ApiTestCase
         ];
         $this->assertSame('ok', $this->push([['entity' => 'stock_movement', 'id' => $movement['id'], 'data' => $movement]])[0]['status']);
 
-        $this->assertSame(20, $this->vanOf($v, $id), 'it went into their van');
-        $this->assertSame($shopHas, $this->stockOf($v), 'and the shop’s shelf never moved');
+        $this->assertSame([$shopHas, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
+        $this->assertTrue(\App\Models\AuditLog::where('action', 'delegate.stock_ignored')->exists());
     }
 
     // ───────────────────────── what the owner can see ─────────────────────────
@@ -556,7 +511,6 @@ class DelegateTest extends ApiTestCase
         $this->shop();
         $id = $this->delegate();
         $v = $this->variantOf('Khamrah');
-        $this->loadVan($id, $v, 10);
         $noor = $this->customerNamed('Al-Noor Perfumes');
 
         $this->asDelegate($id);
@@ -575,10 +529,10 @@ class DelegateTest extends ApiTestCase
         $d = $this->api('GET', "delegates/$id/dashboard")->assertOk()->json();
 
         $this->assertSame(2, $d['salesCount']);
-        $this->assertSame(4, $d['units'], 'four bottles left the van');
+        $this->assertSame(4, $d['units'], 'four bottles sold');
         $this->assertSame($v->wholesale_iqd * 4, $d['soldIQD']);
+        $this->assertEquals(['usd' => 0, 'iqd' => $v->wholesale_iqd * 4], $d['sold'], 'dinar bills stay in dinars');
         $this->assertSame($owed, $d['owedIQD'], 'what the shop still owes through him');
-        $this->assertSame(6, $d['carrying']['units'], 'and he is still carrying the rest');
 
         // which shop, and which perfume
         $this->assertSame('Al-Noor Perfumes', $d['shops'][0]['name']);
@@ -586,25 +540,5 @@ class DelegateTest extends ApiTestCase
         $this->assertSame(4, $d['moved'][0]['qty']);
     }
 
-    public function test_the_van_says_who_put_each_lot_there(): void
-    {
-        $this->shop();
-        $id = $this->delegate();
-        $kham = $this->variantOf('Khamrah');
-        $asad = $this->variantOf('Asad');
-
-        // the manager loads one; the delegate adds the other himself
-        $this->loadVan($id, $kham, 4);
-        $this->asDelegate($id);
-        $mine = ['id' => (string) Str::uuid(), 'variantId' => $asad->id, 'qty' => 6, 'type' => 'purchase', 'userId' => $id, 'note' => '', 'createdAt' => (int) (microtime(true) * 1000)];
-        $this->push([['entity' => 'stock_movement', 'id' => $mine['id'], 'data' => $mine]]);
-
-        $this->asOwner();
-        $van = collect($this->api('GET', "delegates/$id/van")->assertOk()->json('items'));
-
-        $this->assertFalse($van->firstWhere('variantId', $kham->id)['lastAddedByThem'], 'the shop loaded this one');
-        $this->assertTrue($van->firstWhere('variantId', $asad->id)['lastAddedByThem'], 'he put this one in himself');
-        $this->assertSame('Ahmed', $van->firstWhere('variantId', $asad->id)['lastAddedBy']);
-    }
 
 }
