@@ -163,6 +163,14 @@ class DelegateController extends Controller
         return response()->json($this->delegates->receiveCash($r->user(), $id, $d['note'] ?? ''));
     }
 
+    /** Part of a delegate's money: `{iqd?, usd?, note?}` — his oldest bills it covers join today's shop sales. */
+    public function receivePart(Request $r, string $id): JsonResponse
+    {
+        $d = $r->validate(['iqd' => ['nullable', 'integer', 'min:0', 'max:1000000000'], 'usd' => ['nullable', 'numeric', 'min:0', 'max:10000000'], 'note' => ['nullable', 'string', 'max:500']]);
+
+        return response()->json($this->delegates->receivePart($r->user(), $id, (int) ($d['iqd'] ?? 0), (float) ($d['usd'] ?? 0), $d['note'] ?? ''));
+    }
+
     public function rejectClosing(Request $r, string $id): JsonResponse
     {
         $d = $r->validate(['note' => ['required', 'string', 'max:500']]);

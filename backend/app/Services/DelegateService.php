@@ -11,6 +11,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
+use App\Models\DelegatePayment;
 use App\Models\DelegatePrice;
 use App\Models\StockRequest;
 use App\Models\User;
@@ -136,6 +137,7 @@ class DelegateService
             ->whereIn('sales.id', $sold->flatten()->pluck('id'))->selectRaw('sales.user_id, coalesce(sum(sale_items.qty), 0) as q')
             ->groupBy('sales.user_id')->pluck('q', 'user_id');
         $held = $ids ? $this->cashHeld($ids) : [];
+        $open = DelegatePayment::open($ids)->get()->groupBy('user_id');
 
         $rows = $people->map(fn (User $u) => [
             'id' => $u->id, 'name' => $u->name, 'color' => $u->color,
@@ -144,15 +146,19 @@ class DelegateService
             'received' => ['bills' => ($received[$u->id] ?? collect())->count()] + self::inCurrency($received[$u->id] ?? []),
             'waiting' => ['bills' => ($waiting[$u->id] ?? collect())->count()] + self::inCurrency($waiting[$u->id] ?? []),
             'cashIQD' => (int) ($held[$u->id]['cashIQD'] ?? 0), 'cashUSD' => (float) ($held[$u->id]['cashUSD'] ?? 0),
+            // part payments handed over since the last "Receive all", and what is left of them for his next bills
+            'paidIQD' => (int) ($open[$u->id] ?? collect())->sum('amount_iqd'), 'paidUSD' => round((float) ($open[$u->id] ?? collect())->sum('amount_usd'), 2),
+            'creditIQD' => (int) ($open[$u->id] ?? collect())->sum('value_iqd') - (int) ($open[$u->id] ?? collect())->sum('covered_iqd'),
         ])->sortByDesc(fn ($r) => $r['sold']['usd'] * 10_000 + $r['sold']['iqd'])->values();
 
         $sum = fn (string $k) => ['usd' => round($rows->sum(fn ($r) => $r[$k]['usd']), 2), 'iqd' => (int) $rows->sum(fn ($r) => $r[$k]['iqd'])];
 
-        return ['from' => $from, 'to' => $to, 'delegates' => $rows->all(), 'totals' => [
+        return ['from' => $from, 'to' => $to, 'rate' => (int) app(SettingsService::class)->get()['currency']['rate'], 'delegates' => $rows->all(), 'totals' => [
             'bills' => $rows->sum('bills'), 'units' => $rows->sum('units'), 'sold' => $sum('sold'),
             'received' => ['bills' => $rows->sum(fn ($r) => $r['received']['bills'])] + $sum('received'),
             'waiting' => ['bills' => $rows->sum(fn ($r) => $r['waiting']['bills'])] + $sum('waiting'),
             'cashIQD' => (int) $rows->sum('cashIQD'), 'cashUSD' => round((float) $rows->sum('cashUSD'), 2),
+            'paidIQD' => (int) $rows->sum('paidIQD'), 'paidUSD' => round((float) $rows->sum('paidUSD'), 2),
         ]];
     }
 
@@ -603,11 +609,29 @@ class DelegateService
             }
         }
 
+        // part of it already handed over (part payments not settled by a "Receive all" yet) is no longer with him
+        $paid = DelegatePayment::open(array_keys($held))->get()->groupBy('user_id');
+        $rate = (int) app(SettingsService::class)->get()['currency']['rate'];
         foreach ($held as $user => &$h) {
             $h['days'] = array_filter($h['days'], fn ($d) => $d['cashIQD'] !== 0 || $d['cashUSD'] != 0);
             ksort($h['days']);
-            $h['cashIQD'] = (int) array_sum(array_column($h['days'], 'cashIQD'));
-            $h['cashUSD'] = round(array_sum(array_column($h['days'], 'cashUSD')), 2);
+            $iqd = (int) array_sum(array_column($h['days'], 'cashIQD'));
+            $usd = round(array_sum(array_column($h['days'], 'cashUSD')), 2);
+            $h['paidIQD'] = (int) ($paid[$user] ?? collect())->sum('amount_iqd');
+            $h['paidUSD'] = round((float) ($paid[$user] ?? collect())->sum('amount_usd'), 2);
+            $iqd -= $h['paidIQD'];
+            $usd = round($usd - $h['paidUSD'], 2);
+            // paid in the other currency than he took it in: the difference moves across at today's rate
+            if ($iqd < 0 && $rate > 0) {
+                $usd = round($usd + $iqd / $rate, 2);
+                $iqd = 0;
+            }
+            if ($usd < 0 && $rate > 0) {
+                $iqd += (int) round($usd * $rate);
+                $usd = 0.0;
+            }
+            $h['cashIQD'] = max(0, $iqd);
+            $h['cashUSD'] = max(0.0, $usd);
         }
         unset($h);
 
@@ -636,6 +660,8 @@ class DelegateService
         DB::transaction(function () use ($actor, $delegate, $held, $now, $note, $uncounted, $bills) {
             // his bills join the shop's sales today, the day the money was received
             (clone $uncounted)->update(['counted_at' => $now]);
+            // and every part payment before this is settled: everything is in now
+            DelegatePayment::open([$delegate->id])->update(['settled_at' => $now]);
             foreach (array_keys($held['days']) as $day) {
                 $day = (string) $day;
                 $c = DelegateClosing::where('user_id', $delegate->id)->where('day', $day)->lockForUpdate()->first();
@@ -664,6 +690,58 @@ class DelegateService
         return ['days' => array_map('strval', array_keys($held['days'])), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'],
             // the bills that now count in the shop's sales, in the currency they were made in
             'bills' => $bills->count(), 'sold' => self::inCurrency($bills)];
+    }
+
+    /**
+     * Part of a delegate's money, handed over before the rest: dollars, dinars or both. His oldest bills not received
+     * yet join the shop's sales today, in order, as far as this money — plus any credit left from earlier part
+     * payments — covers the cash taken on them (a bill left wholly on debt takes no cash, so it joins when its turn
+     * comes). What is left over stays as credit for his next bills. A later "Receive all" settles it all.
+     *
+     * @return array{bills: int, sold: array{usd: float, iqd: int}, paidIQD: int, paidUSD: float, creditIQD: int}
+     */
+    public function receivePart(User $actor, string $delegateId, int $iqd, float $usd, string $note = ''): array
+    {
+        $this->need($actor, 'delegates.manage');
+        $delegate = $this->delegateOrFail($delegateId);
+        $iqd = max(0, $iqd);
+        $usd = round(max(0.0, $usd), 2);
+        if ($iqd === 0 && $usd <= 0) {
+            throw new AppException('invalid_amount');
+        }
+        $rate = (int) app(SettingsService::class)->get()['currency']['rate'];
+        $value = $iqd + (int) round($usd * $rate);
+        $now = Time::nowMs();
+
+        return DB::transaction(function () use ($actor, $delegate, $iqd, $usd, $rate, $value, $now, $note) {
+            $open = DelegatePayment::open([$delegate->id])->lockForUpdate()->get();
+            $available = (int) $open->sum('value_iqd') - (int) $open->sum('covered_iqd') + $value;
+            $bills = Sale::where('user_id', $delegate->id)->where('channel', 'delegate')->where('status', '!=', 'voided')
+                ->whereNull('counted_at')->where('sold_at', '<=', $now)->orderBy('sold_at')->orderBy('id')
+                ->get(['id', 'total_iqd', 'paid_iqd', 'change_iqd', 'currency', 'exchange_rate']);
+            $covered = 0;
+            $counted = collect();
+            foreach ($bills as $b) {
+                $cash = max(0, (int) $b->paid_iqd - (int) $b->change_iqd);
+                if ($covered + $cash > $available) {
+                    break; // oldest first: a bill the money does not reach waits, and so do the ones after it
+                }
+                $covered += $cash;
+                $counted->push($b);
+            }
+            if ($counted->isNotEmpty()) {
+                Sale::whereIn('id', $counted->pluck('id'))->update(['counted_at' => $now]);
+            }
+            $p = DelegatePayment::create([
+                'user_id' => $delegate->id, 'amount_iqd' => $iqd, 'amount_usd' => $usd, 'rate' => $rate, 'value_iqd' => $value,
+                'covered_iqd' => $covered, 'received_by' => $actor->id, 'received_by_name' => $actor->name, 'note' => trim($note), 'received_at' => $now,
+            ]);
+            $sold = self::inCurrency($counted);
+            $this->audit->log($actor, 'delegate.cash_part', 'user', $delegate->id,
+                ['delegate' => $delegate->name, 'payment' => $p->id, 'cashIQD' => $iqd, 'cashUSD' => $usd, 'bills' => $counted->count(), 'credit' => $available - $covered]);
+
+            return ['bills' => $counted->count(), 'sold' => $sold, 'paidIQD' => $iqd, 'paidUSD' => $usd, 'creditIQD' => $available - $covered];
+        });
     }
 
     public function closings(User $actor, ?string $status = null, ?string $delegateId = null)

@@ -48,6 +48,7 @@ export const audit: Record<string, string> = {
   'act.delegate.closing_submit': 'Daily closing sent',
   'act.delegate.closing_approve': 'Daily closing approved',
   'act.delegate.cash_received': 'Cash received from a delegate',
+  'act.delegate.cash_part': 'Part of a delegate\'s money received',
   'act.delegate.closing_reject': 'Daily closing rejected',
   'act.delegate.commission': 'Commission changed',
   'act.sales.cost_fixed': 'Cost of past sales fixed',

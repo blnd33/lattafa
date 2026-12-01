@@ -229,7 +229,10 @@ tests/                       Feature (HTTP) + Unit (pricing, permissions)
 * **Delegates' sales are kept apart from the shop's until their money is received.** Each bill has `counted_at`: a
   shop bill counts when it is sold; a delegate's only once the shop receives his money (**Receive money** on POS →
   Reports → Delegates, the dashboard's "Cash with delegates", or approving his daily closing), and then on *that* day —
-  the whole bill, profit included. The shop's dashboard, reports and the till's summary go by `counted_at`. Until then
+  the whole bill, profit included. **Receive part** takes what he hands over (dollars and/or dinars): his oldest bills
+  not received yet join the shop's sales as far as that money covers their cash, and the rest is kept as credit for his
+  next bills (`delegate_payments`); "Receive all" settles it. The shop's dashboard, reports and the till's summary go by
+  `counted_at`. Until then
   a delegate's sales are in **POS → Reports → Delegates** (sold, received, not received yet, cash he holds — in
   dollars), **Delegates**, **Reports → Delegate sales / Delegate commission** and **Sales → Delegates**. Stock reports
   (slow sellers) count them straight away, because the stock is shared.

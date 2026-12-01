@@ -141,6 +141,53 @@ class DelegateTest extends ApiTestCase
         $this->api('GET', 'delegates-summary')->assertStatus(403);
     }
 
+    public function test_part_of_a_delegates_money_counts_his_oldest_bills_it_covers(): void
+    {
+        $this->shop();
+        $id = $this->delegate();
+        $v = $this->variantOf('Khamrah');
+        $day = [\App\Support\Time::startOfDayMs(), \App\Support\Time::endOfDayMs()];
+        $now = (int) (microtime(true) * 1000);
+        // three dollar bills, oldest first: $49 (71,540), $24.50 (35,770), $40 (58,400)
+        $bill = fn (int $qty, int $iqd, float $usd, int $ago) => $this->delegateSale($id, $v, $qty, (int) ($iqd / $qty), ['currency' => 'USD', 'createdAt' => $now - $ago,
+            'payments' => [['method' => 'cash_usd', 'amountIQD' => $iqd, 'tendered' => $usd, 'currency' => 'USD', 'rate' => 1460, 'reference' => '']]]);
+        [$a, $b, $c] = [$bill(2, 71540, 49, 3000), $bill(1, 35770, 24.5, 2000), $bill(1, 58400, 40, 1000)];
+        $this->asDelegate($id);
+        $this->push(array_map(fn ($x) => ['entity' => 'sale', 'id' => $x['id'], 'data' => $x], [$a, $b, $c]));
+
+        // only a manager takes his money, and it has to be some money
+        $this->api('POST', "delegates/$id/receive-part", ['usd' => 100])->assertStatus(403);
+        $this->asOwner();
+        $this->api('POST', "delegates/$id/receive-part", ['usd' => 0, 'iqd' => 0])->assertStatus(422)->assertJsonPath('error.code', 'invalid_amount');
+
+        // $100 (146,000) covers the two oldest (107,310); the third ($40) waits; 38,690 is kept as credit
+        $r = $this->api('POST', "delegates/$id/receive-part", ['usd' => 100])->assertOk()->json();
+        $this->assertSame([2, 38690], [$r['bills'], $r['creditIQD']]);
+        $this->assertEquals(['usd' => 73.5, 'iqd' => 0], $r['sold']);
+        $this->assertNotNull(Sale::find($a['id'])->counted_at);
+        $this->assertNotNull(Sale::find($b['id'])->counted_at);
+        $this->assertNull(Sale::find($c['id'])->counted_at);
+        $this->assertSame([2, 71540 + 35770], [$this->api('GET', 'reports/sales')->json('report.count'), $this->api('GET', 'reports/sales')->json('report.revenueIQD')]);
+
+        $row = collect($this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->json('delegates'))->firstWhere('id', $id);
+        $this->assertEquals(['bills' => 1, 'usd' => 40, 'iqd' => 0], $row['waiting']);
+        $this->assertEquals([0, 13.5], [$row['cashIQD'], $row['cashUSD']], '$113.50 taken, $100 handed over');
+        $this->assertEquals([0, 100, 38690], [$row['paidIQD'], $row['paidUSD'], $row['creditIQD']]);
+        $this->assertSame(13.5 * 1460, (float) $this->api('GET', 'dashboard?period=today')->json('withDelegates.totalIQD'));
+
+        // $20 more (29,200): with the credit it covers the $40 bill
+        $r = $this->api('POST', "delegates/$id/receive-part", ['usd' => 20])->assertOk()->json();
+        $this->assertSame([1, 38690 + 29200 - 58400], [$r['bills'], $r['creditIQD']]);
+        $this->assertNotNull(Sale::find($c['id'])->counted_at);
+
+        // "Receive all" settles it: nothing left with him, no part payments open
+        $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 0);
+        $row = collect($this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->json('delegates'))->firstWhere('id', $id);
+        $this->assertEquals([0, 0, 0, 0, 0], [$row['cashIQD'], $row['cashUSD'], $row['paidIQD'], $row['paidUSD'], $row['creditIQD']]);
+        $this->assertEquals(['bills' => 3, 'usd' => 113.5, 'iqd' => 0], $row['received']);
+        $this->assertSame(2, \App\Models\DelegatePayment::whereNotNull('settled_at')->count());
+    }
+
     public function test_a_delegates_old_van_is_merged_into_the_shop_stock(): void
     {
         $this->shop();
