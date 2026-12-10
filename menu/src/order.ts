@@ -65,8 +65,8 @@ export function basketItems(products: MenuProduct[]): { product: MenuProduct; si
  * because the shop answers in Arabic whoever is asking. A customer already reading Arabic gets the one line.
  *
  * `priceIQD` is null when the shop has chosen not to show prices — then the message asks without naming one.
- * `photo` is appended as a plain address so WhatsApp shows the bottle under the message; it is left out when the
- * picture is attached to the message itself instead (see `photoFile`).
+ * `photo` is appended as a plain address, which is as close to sending the bottle as a link can get: WhatsApp
+ * carries text only, so it draws the picture as a preview under the message.
  */
 export function orderMessage(
   { lang, name, label, priceIQD }: { lang: Lang; name: I18nText; label: string; priceIQD: number | null },
@@ -86,34 +86,6 @@ export function orderMessage(
 export function photoUrl(image: string | null): string | null {
   if (!image) return null
   try { return new URL(image, location.origin).href } catch { return null }
-}
-
-/**
- * Whether the picture can be put *in* the message on this device.
- *
- * `wa.me` carries nothing but text, so the only way to attach the bottle is the phone's own share sheet, which
- * hands WhatsApp the file with the message as its caption. A desktop share sheet has no WhatsApp in it, so there
- * the link is left to do what it always did. Answered without waiting, so the fallback still counts as the tap
- * that opened WhatsApp.
- */
-export function canSharePhotos(): boolean {
-  try {
-    if (!matchMedia('(any-pointer: coarse)').matches) return false
-    return !!navigator.canShare?.({ files: [new File([], 'perfume.jpg', { type: 'image/jpeg' })] })
-  } catch { return false }
-}
-
-/** The picture as a file to attach. `null` when it cannot be read or WhatsApp would not take it — send the link instead. */
-export async function photoFile(image: string, name: string): Promise<File | null> {
-  try {
-    const r = await fetch(image)
-    if (!r.ok) return null
-    const blob = await r.blob()
-    if (!blob.type.startsWith('image/')) return null
-    const ext = blob.type.slice('image/'.length).replace('jpeg', 'jpg')
-    const file = new File([blob], `${name.replace(/[^\p{L}\p{N} ]/gu, '').trim() || 'perfume'}.${ext}`, { type: blob.type })
-    return navigator.canShare?.({ files: [file] }) ? file : null
-  } catch { return null }
 }
 
 /* ───────── sending the whole basket to the shop ───────── */

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { I18nText } from '@/data/types'
-import { canSharePhotos, orderMessage, photoUrl } from './order'
+import { orderMessage, photoUrl } from './order'
 
 const eternal: I18nText = { en: 'Eternal Oud', ar: 'عود الأبدية', ku: 'عودی هەمیشەیی' }
 const ask = { lang: 'en' as const, name: eternal, label: '100 ml', priceIQD: 55_000 }
@@ -48,9 +48,5 @@ describe('the WhatsApp order for one perfume', () => {
     expect(photoUrl('/storage/products/eternal.jpg')).toBe(`${location.origin}/storage/products/eternal.jpg`)
     expect(photoUrl('https://cdn.example/eternal.jpg')).toBe('https://cdn.example/eternal.jpg')
     expect(photoUrl(null)).toBeNull() // a perfume with no photograph: the message goes on its own
-  })
-
-  it('does not reach for a share sheet on a computer, where it holds no WhatsApp', () => {
-    expect(canSharePhotos()).toBe(false)
   })
 })
