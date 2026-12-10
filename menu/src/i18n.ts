@@ -20,9 +20,9 @@ const en = {
   empty: 'Our perfume menu is being prepared. Please ask in the shop.', call: 'Call us', lang: 'Language', ask_price: 'Ask us for the price', slide: 'Picture {n} of {total}', bg_pause: 'Pause the background', bg_play: 'Play the background',
   add: 'Add', in_basket: 'In your order: {n}', basket: 'Your order', basket_n: 'Order · {n} item(s)', send_order: 'Send the order', shop_name: 'Shop name', shop_name_ph: 'Al-Noor Perfumes', your_phone: 'Phone number', your_phone_ph: '0750 000 0000', order_note: 'Anything to add? (optional)', order_note_ph: 'Before Thursday please', remove: 'Remove', empty_basket: 'Nothing chosen yet. Tap Add on a perfume.', sent_title: 'Order sent', sent_body: 'Your order number is #{n}. We will call you to confirm.', sent_done: 'Done', need_name: 'Please write the shop name.', need_phone: 'Please write a phone number we can call.', order_busy: 'Too many orders from here just now. Please try again later.', order_gone: 'Something in your order is no longer available. Please remove it and try again.', order_failed: 'The order could not be sent. Please check your connection and try again.',
 }
-type Key = keyof typeof en
+export type MenuKey = keyof typeof en
 
-const ar: Record<Key, string> = {
+const ar: Record<MenuKey, string> = {
   tagline: 'دهوك · العراق', kicker: 'بوتيك العطور', hero_a: 'اكتشف', hero_b: 'عطرك المميز',
   hero_p: 'عود شرقي وعنبر دافئ وأزهار عصرية — مختارة لك. تصفّح النوتات العطرية واطلب خلال ثوانٍ.', cta: 'استكشف المجموعة',
   search_ph: 'ابحث عن عطر أو ماركة أو نوتة…', brand_all: 'كل الماركات', price_any: 'أي سعر', p1: 'أقل من {a}', p2: '{a} – {b}', p3: '{b} فأكثر',
@@ -38,7 +38,7 @@ const ar: Record<Key, string> = {
   add: 'أضف', in_basket: 'في طلبك: {n}', basket: 'طلبك', basket_n: 'الطلب · {n} صنف', send_order: 'إرسال الطلب', shop_name: 'اسم المحل', shop_name_ph: 'عطور النور', your_phone: 'رقم الهاتف', your_phone_ph: '0750 000 0000', order_note: 'هل تريد إضافة شيء؟ (اختياري)', order_note_ph: 'قبل الخميس من فضلك', remove: 'إزالة', empty_basket: 'لم تختر شيئاً بعد. اضغط «أضف» على أي عطر.', sent_title: 'تم إرسال الطلب', sent_body: 'رقم طلبك #{n}. سنتصل بك للتأكيد.', sent_done: 'تم', need_name: 'يرجى كتابة اسم المحل.', need_phone: 'يرجى كتابة رقم هاتف يمكننا الاتصال به.', order_busy: 'طلبات كثيرة من هنا الآن. يرجى المحاولة لاحقاً.', order_gone: 'أحد الأصناف في طلبك لم يعد متوفراً. يرجى إزالته والمحاولة مجدداً.', order_failed: 'تعذّر إرسال الطلب. تحقق من الاتصال وحاول مجدداً.',
 }
 
-const ku: Record<Key, string> = {
+const ku: Record<MenuKey, string> = {
   tagline: 'دهۆک · عێراق', kicker: 'بۆتیکی عەتر', hero_a: 'عەترە', hero_b: 'تایبەتەکەی خۆت بدۆزەرەوە',
   hero_p: 'عودی ڕۆژهەڵاتی، ئەمبەری گەرم و گوڵی مۆدێرن — بۆ تۆ هەڵبژێردراون. بگەڕێ، نۆتەکان ببینە و لە چرکەیەکدا داوا بکە.', cta: 'کۆمەڵەکە ببینە',
   search_ph: 'بگەڕێ بۆ عەتر، براند یان نۆت…', brand_all: 'هەموو براندەکان', price_any: 'هەر نرخێک', p1: 'کەمتر لە {a}', p2: '{a} – {b}', p3: '{b} و زیاتر',
@@ -54,17 +54,25 @@ const ku: Record<Key, string> = {
   add: 'زیادی بکە', in_basket: 'لە داواکاریەکەتدا: {n}', basket: 'داواکاریەکەت', basket_n: 'داواکاری · {n} شت', send_order: 'داواکاریەکە بنێرە', shop_name: 'ناوی دوکان', shop_name_ph: 'عەترەکانی نوور', your_phone: 'ژمارەی تەلەفۆن', your_phone_ph: '٠٧٥٠ ٠٠٠ ٠٠٠٠', order_note: 'شتێکی تر هەیە؟ (ئارەزوومەندانە)', order_note_ph: 'پێش پێنجشەممە تکایە', remove: 'لابردن', empty_basket: 'هێشتا هیچت هەڵنەبژاردووە. لەسەر عەترێک «زیادی بکە» دابگرە.', sent_title: 'داواکاری نێردرا', sent_body: 'ژمارەی داواکاریەکەت #{n}ە. پەیوەندیت پێوە دەکەین بۆ دڵنیابوون.', sent_done: 'تەواو', need_name: 'تکایە ناوی دوکانەکە بنووسە.', need_phone: 'تکایە ژمارەیەک بنووسە کە پەیوەندیت پێوە بکەین.', order_busy: 'ئێستا داواکاری زۆر لێرەوە هاتووە. تکایە دواتر هەوڵ بدەوە.', order_gone: 'شتێک لە داواکاریەکەتدا چیتر بەردەست نییە. تکایە لایببە و دووبارە هەوڵ بدەوە.', order_failed: 'داواکاریەکە نەنێردرا. پەیوەندیەکەت بپشکنە و دووبارە هەوڵ بدەوە.',
 }
 
-const DICT: Record<Lang, Record<Key, string>> = { en, ar, ku }
+const DICT: Record<Lang, Record<MenuKey, string>> = { en, ar, ku }
 
-export type MenuT = (k: Key, vars?: Record<string, string | number>) => string
+export type MenuT = (k: MenuKey, vars?: Record<string, string | number>) => string
+
+/**
+ * One string in a named language, rather than the reader's.
+ *
+ * The page itself always speaks the reader's language — this is for the WhatsApp order, which is written for the
+ * shop to read as well, in Arabic, whichever language the customer was browsing in.
+ */
+export function menuWord(lang: Lang, k: MenuKey, vars?: Record<string, string | number>): string {
+  let s = DICT[lang][k] ?? en[k]
+  if (vars) for (const [n, v] of Object.entries(vars)) s = s.replace(`{${n}}`, String(v))
+  return s
+}
 
 export function useMenuT(): MenuT {
   const lang = useUI((s) => s.lang)
-  return (k, vars) => {
-    let s = DICT[lang][k] ?? en[k]
-    if (vars) for (const [n, v] of Object.entries(vars)) s = s.replace(`{${n}}`, String(v))
-    return s
-  }
+  return (k, vars) => menuWord(lang, k, vars)
 }
 
 export const isRtlLang = (l: Lang) => l !== 'en'

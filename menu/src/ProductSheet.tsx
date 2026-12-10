@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageCircle, Snowflake, Sun, SunSnow, X } from 'lucide-react'
+import { Loader2, MessageCircle, Snowflake, Sun, SunSnow, X } from 'lucide-react'
 import { ProductImage } from '@/components/ui/Brand'
 import { cn } from '@/components/ui/cn'
 import { fmt } from '@/lib/money'
@@ -7,10 +7,16 @@ import { useUI } from '@/store/ui'
 import { menuSettings, orderNumber, soldOut, type MenuData, type MenuProduct } from './api'
 import { useMenuT } from './i18n'
 import { AddSize } from './OrderBar'
+import { canSharePhotos, orderMessage, photoFile, photoUrl } from './order'
 
 /**
  * One perfume, in full: notes pyramid, longevity/sillage, season, sizes with prices, and "Order via WhatsApp"
  * (opens the customer's WhatsApp with the order written out — the shop replies from its own phone).
+ *
+ * The order goes with the bottle's picture and says itself in Arabic as well as the customer's language. On a
+ * phone the picture is attached to the message through the share sheet; everywhere else the link carries its
+ * address and WhatsApp shows it under the message. Either way it stays an ordinary link: nothing here needs
+ * JavaScript to reach WhatsApp.
  */
 export function ProductSheet({ product: p, data, onClose }: { product: MenuProduct; data: MenuData; onClose: () => void }) {
   const t = useMenuT()
@@ -23,7 +29,28 @@ export function ProductSheet({ product: p, data, onClose }: { product: MenuProdu
   const desc = p.description[lang] || p.description.en
   const wa = orderNumber(data)
   const showPrice = menuSettings(data).showPrices && size.priceIQD !== null
-  const message = [`${t('wa_hello')} ${name}`, size.label, showPrice ? `${fmt(size.priceIQD ?? 0)} ${t('iqd')}` : null].filter(Boolean).join(' — ')
+  const [attaching, setAttaching] = useState(false)
+
+  const ask = { lang, name: p.name, label: size.label, priceIQD: showPrice ? size.priceIQD : null }
+  const photo = photoUrl(p.image)
+  const link = `https://wa.me/${wa}?text=${encodeURIComponent(orderMessage(ask, photo))}`
+
+  /** Hand WhatsApp the bottle itself where the phone allows it; otherwise let the link open as it always has. */
+  async function attachPhoto(e: React.MouseEvent) {
+    if (!p.image || !canSharePhotos()) return
+    e.preventDefault()
+    setAttaching(true)
+    try {
+      const file = await photoFile(p.image, name)
+      if (file) return await navigator.share({ files: [file], text: orderMessage(ask) })
+      window.open(link, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      // the customer closing the share sheet is not a failure; anything else falls back to the plain link
+      if ((err as Error).name !== 'AbortError') window.open(link, '_blank', 'noopener,noreferrer')
+    } finally {
+      setAttaching(false)
+    }
+  }
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
@@ -100,9 +127,9 @@ export function ProductSheet({ product: p, data, onClose }: { product: MenuProdu
                 {/* put this size in the order the shop is building; WhatsApp stays for a quick question */}
                 <AddSize variantId={size.id} disabled={!size.available} />
                 {wa && !soldOut(p) && (
-                  <a href={`https://wa.me/${wa}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer"
+                  <a href={link} target="_blank" rel="noopener noreferrer" onClick={attachPhoto} aria-busy={attaching}
                     className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-gradient-to-b from-gold-light to-gold px-5 font-semibold text-ink hover:brightness-105">
-                    <MessageCircle className="size-5" />{t('order')}
+                    {attaching ? <Loader2 className="size-5 animate-spin" /> : <MessageCircle className="size-5" />}{t('order')}
                   </a>
                 )}
               </div>
