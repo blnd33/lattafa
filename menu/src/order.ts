@@ -43,6 +43,34 @@ export const basket = {
   clear() { save([]) },
 }
 
+/* ───────── where the order is going ───────── */
+
+/** Where the guest wants it delivered, and the number to call about it. */
+export interface Delivery { city: string; address: string; phone: string }
+
+const DELIVERY_KEY = 'lattafa-menu-delivery'
+const NOWHERE: Delivery = { city: '', address: '', phone: '' }
+const str = (v: unknown) => (typeof v === 'string' ? v : null)
+
+/**
+ * Kept on the guest's own phone, beside the basket, so a returning customer taps once instead of writing their
+ * address again. Nothing about them is sent anywhere until they press send in WhatsApp themselves.
+ */
+export const delivery = {
+  read(): Delivery {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(DELIVERY_KEY) ?? 'null')
+      if (!raw || typeof raw !== 'object') return { ...NOWHERE }
+      const { city, address, phone } = raw as Record<string, unknown>
+      const [c, a, p] = [str(city), str(address), str(phone)]
+      return c === null || a === null || p === null ? { ...NOWHERE } : { city: c, address: a, phone: p }
+    } catch { return { ...NOWHERE } }
+  },
+  save(d: Delivery) {
+    try { localStorage.setItem(DELIVERY_KEY, JSON.stringify(d)) } catch { /* private mode: this visit only */ }
+  },
+}
+
 /** Re-renders the bar and the buttons whenever the basket changes. */
 export function useBasket(): BasketLine[] {
   return useSyncExternalStore(

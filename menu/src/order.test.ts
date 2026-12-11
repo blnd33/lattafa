@@ -3,9 +3,9 @@
  * The WhatsApp order a customer sends about one perfume: what it says, in which languages, and how the bottle's
  * picture travels with it.
  */
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { I18nText } from '@/data/types'
-import { orderMessage, photoUrl } from './order'
+import { delivery, orderMessage, photoUrl } from './order'
 
 const eternal: I18nText = { en: 'Eternal Oud', ar: 'عود الأبدية', ku: 'عودی هەمیشەیی' }
 const ask = { lang: 'en' as const, name: eternal, label: '100 ml', priceIQD: 55_000 }
@@ -48,5 +48,31 @@ describe('the WhatsApp order for one perfume', () => {
     expect(photoUrl('/storage/products/eternal.jpg')).toBe(`${location.origin}/storage/products/eternal.jpg`)
     expect(photoUrl('https://cdn.example/eternal.jpg')).toBe('https://cdn.example/eternal.jpg')
     expect(photoUrl(null)).toBeNull() // a perfume with no photograph: the message goes on its own
+  })
+})
+
+describe('the delivery details the guest gave last time', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('starts empty, and comes back as it was saved', () => {
+    expect(delivery.read()).toEqual({ city: '', address: '', phone: '' })
+    delivery.save({ city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' })
+    expect(delivery.read()).toEqual({ city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' })
+  })
+
+  it('ignores a stored value it cannot use', () => {
+    localStorage.setItem('lattafa-menu-delivery', '{"city":42}')
+    expect(delivery.read()).toEqual({ city: '', address: '', phone: '' })
+    localStorage.setItem('lattafa-menu-delivery', 'not json')
+    expect(delivery.read()).toEqual({ city: '', address: '', phone: '' })
+  })
+
+  it('survives a phone that refuses to store anything', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+    try {
+      expect(() => delivery.save({ city: 'a', address: 'b', phone: 'c' })).not.toThrow()
+      expect(delivery.read()).toEqual({ city: '', address: '', phone: '' })
+    } finally { setItem.mockRestore(); getItem.mockRestore() }
   })
 })
