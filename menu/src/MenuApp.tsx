@@ -32,6 +32,7 @@ export function MenuApp() {
   const [state, setState] = useState<'loading' | 'ok' | 'offline' | 'error'>('loading')
   const [f, setF] = useState<Filters>(NO_FILTERS)
   const [open, setOpen] = useState<MenuProduct | null>(null)
+  const [orderOpen, setOrderOpen] = useState(false)
 
   const load = () => {
     if (preview) return
@@ -129,7 +130,7 @@ export function MenuApp() {
       </main>
       <Footer t={t} store={data?.store} />
       {open && data && <ProductSheet product={open} data={data} onClose={() => setOpen(null)} />}
-      {data && <OrderBar products={data.products} lang={lang} />}
+      {data && <OrderBar data={data} lang={lang} open={orderOpen} onOpenChange={setOrderOpen} />}
     </div>
   )
 }
