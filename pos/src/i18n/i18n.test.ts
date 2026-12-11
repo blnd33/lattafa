@@ -114,4 +114,10 @@ describe('i18n completeness', () => {
   it('no leftover unused-looking empty strings', () => {
     for (const d of [en, ar, ku]) for (const [k, v] of Object.entries(d)) expect(v.trim(), k).not.toBe('')
   })
+
+  it('offers English and Arabic to choose between, and keeps Kurdish in reserve', async () => {
+    const { LANGS, DICTS } = await import('./index')
+    expect(LANGS.map((l) => l.code)).toEqual(['en', 'ar'])
+    expect(DICTS.ku).toBe(ku) // the words are kept, so putting it back is one line
+  })
 })

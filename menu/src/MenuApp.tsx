@@ -163,7 +163,8 @@ function Header({ t, storeName, tagline }: { t: MenuT; storeName?: string; tagli
 function LangPicker({ t }: { t: MenuT }) {
   const lang = useUI((s) => s.lang)
   const setLang = useUI((s) => s.setLang)
-  const opts: [Lang, string][] = [['en', 'EN'], ['ar', 'عربي'], ['ku', 'کوردی']]
+  // Kurdish is set aside for now; its words remain, see LANGS in pos/src/i18n
+  const opts: [Lang, string][] = [['en', 'EN'], ['ar', 'عربي']]
   return (
     <div role="group" aria-label={t('lang')} className="flex shrink-0 gap-1 rounded-full border border-line bg-surface p-1">
       {opts.map(([l, label]) => (

@@ -123,9 +123,7 @@ describe('Store POS — full scenario in the DOM', () => {
     await waitFor(() => expect(document.documentElement.dir).toBe('rtl'))
     expect(document.documentElement.lang).toBe('ar')
     expect(await screen.findByText('اختر اسمك للبدء', {}, wait)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'کوردی' }))
-    await waitFor(() => expect(document.documentElement.lang).toBe('ckb'))
-    expect(document.documentElement.dir).toBe('rtl')
+    expect(screen.queryByRole('button', { name: 'کوردی' })).toBeNull() // Kurdish is set aside for now
     await user.click(screen.getByRole('button', { name: 'EN' }))
     await waitFor(() => expect(document.documentElement.dir).toBe('ltr'))
   }, 60000)

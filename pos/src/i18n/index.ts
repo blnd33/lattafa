@@ -10,10 +10,18 @@ export type Dict = Record<string, string>
 export type TFn = (key: string, vars?: Record<string, string | number>) => string
 
 export const DICTS: Record<Lang, Dict> = { en, ar, ku }
+
+/**
+ * The languages the staff and guests may choose between.
+ *
+ * **Kurdish is set aside, not deleted.** The owner asked for it off the whole system on 11 December. Its words
+ * stay in `ku.ts`, `Lang` still knows it, and Kurdish typed into perfume names or a receipt footer is untouched:
+ * putting the line back below is all it takes to offer it again. Anyone left holding it is carried to English by
+ * the store, so no one is stranded in a language the picker no longer shows.
+ */
 export const LANGS: { code: Lang; label: string; native: string }[] = [
   { code: 'en', label: 'EN', native: 'English' },
   { code: 'ar', label: 'عربي', native: 'العربية' },
-  { code: 'ku', label: 'کوردی', native: 'کوردی سۆرانی' },
 ]
 export const isRtl = (l: Lang) => l !== 'en'
 export const htmlLang = (l: Lang) => (l === 'ku' ? 'ckb' : l)
