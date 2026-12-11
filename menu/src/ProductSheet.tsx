@@ -55,7 +55,7 @@ export function ProductSheet({ product: p, data, onClose }: { product: MenuProdu
           className="absolute end-3 top-3 z-10 grid size-11 place-items-center rounded-full bg-ink/70 text-fg hover:text-gold-light"><X className="size-5" /></button>
 
         <div className="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-          <ProductImage product={p} className="aspect-[4/5] w-full bg-gradient-to-b from-charcoal to-ink sm:aspect-auto sm:h-full" />
+          <ProductImage product={p} className="relative aspect-square w-full bg-gradient-to-b from-charcoal to-ink sm:aspect-auto sm:h-full" imgClassName="absolute inset-0" />
 
           <div className="space-y-5 p-5 sm:p-6">
             <div>

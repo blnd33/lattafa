@@ -378,7 +378,7 @@ function Card({ p, t, lang, prices, onOpen }: Omit<CardsProps, 'items'> & { p: M
     <button type="button" onClick={() => onOpen(p)} aria-label={nameOf(p, lang)}
       className="group flex h-full w-full flex-col overflow-hidden rounded-3xl border border-line bg-surface text-start transition hover:-translate-y-0.5 hover:border-gold/60 focus-visible:border-gold">
       <div className="relative">
-        <ProductImage product={p} className={cn('aspect-[4/5] w-full bg-gradient-to-b from-charcoal to-ink', out && 'opacity-50')} imgClassName="transition duration-500 group-hover:scale-[1.03]" />
+        <ProductImage product={p} className={cn('relative aspect-square w-full bg-gradient-to-b from-charcoal to-ink', out && 'opacity-50')} imgClassName="absolute inset-0 transition duration-500 group-hover:scale-[1.03]" />
         <div className="absolute start-2.5 top-2.5 flex gap-1.5">
           {p.isNew && <span className="rounded-full bg-gold px-2.5 py-0.5 text-[11px] font-bold text-ink">{t('new')}</span>}
           {p.featured && <span className="grid size-6 place-items-center rounded-full bg-ink/70 text-gold" aria-label={t('featured')}><Star className="size-3.5 fill-current" /></span>}
