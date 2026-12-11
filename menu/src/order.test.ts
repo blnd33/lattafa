@@ -5,7 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { I18nText } from '@/data/types'
-import { delivery, orderMessage, photoUrl } from './order'
+import { basketMessage, delivery, orderMessage, photoUrl } from './order'
+import type { MenuProduct, MenuSize } from './api'
 
 const eternal: I18nText = { en: 'Eternal Oud', ar: 'عود الأبدية', ku: 'عودی هەمیشەیی' }
 const ask = { lang: 'en' as const, name: eternal, label: '100 ml', priceIQD: 55_000 }
@@ -74,5 +75,51 @@ describe('the delivery details the guest gave last time', () => {
       expect(() => delivery.save({ city: 'a', address: 'b', phone: 'c' })).not.toThrow()
       expect(delivery.read()).toEqual({ city: '', address: '', phone: '' })
     } finally { setItem.mockRestore(); getItem.mockRestore() }
+  })
+})
+
+describe('the whole basket, written out for WhatsApp', () => {
+  const who = { city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' }
+  const line = (en: string, ar: string, label: string, priceIQD: number | null, qty: number) => ({
+    product: { name: { en, ar, ku: '' } } as MenuProduct,
+    size: { label, priceIQD } as MenuSize,
+    qty,
+  })
+
+  it('names every perfume with its size, quantity and price, then the total and where it goes', () => {
+    const m = basketMessage([line('Khamrah', 'خمرة', '100 ml', 45000, 1), line('Asad', 'اسد', '100 ml', 35000, 2)], who, { showPrices: true })
+    expect(m).toContain('• خمرة — 100 ml × 1 — 45,000')
+    expect(m).toContain('• اسد — 100 ml × 2 — 70,000')
+    expect(m).toContain('المجموع: 115,000')
+    expect(m).toContain('المدينة: دهوك')
+    expect(m).toContain('العنوان: مزي مول')
+    expect(m).toContain('الهاتف: 0750 123 4567')
+  })
+
+  it('leaves prices out when the shop has hidden them', () => {
+    const m = basketMessage([line('Khamrah', 'خمرة', '100 ml', null, 2)], who, { showPrices: false })
+    expect(m).toContain('• خمرة — 100 ml × 2')
+    expect(m).not.toContain('المجموع')
+    expect(m).not.toMatch(/\d{2},\d{3}/)
+    expect(m).toContain('المدينة: دهوك')
+  })
+
+  it('uses the Arabic name, and falls back to English when there is none', () => {
+    expect(basketMessage([line('Mystery', '', '50 ml', 1000, 1)], who, { showPrices: true })).toContain('• Mystery — 50 ml')
+  })
+
+  it('carries the bottle photo only when the order is one perfume', () => {
+    const one = [line('Khamrah', 'خمرة', '100 ml', 45000, 1)]
+    expect(basketMessage(one, who, { showPrices: true, photo: 'https://x/a.webp' })).toContain('https://x/a.webp')
+    const two = [...one, line('Asad', 'اسد', '100 ml', 35000, 1)]
+    expect(basketMessage(two, who, { showPrices: true, photo: 'https://x/a.webp' })).not.toContain('https://x/a.webp')
+  })
+
+  it('survives a long order and a long address through a wa.me link', () => {
+    const many = Array.from({ length: 40 }, (_, i) => line(`P${i}`, `ع${i}`, '100 ml', 45000, 3))
+    const m = basketMessage(many, { ...who, address: 'ا'.repeat(400) }, { showPrices: true })
+    const url = `https://wa.me/9647501112222?text=${encodeURIComponent(m)}`
+    expect(() => new URL(url)).not.toThrow()
+    expect(decodeURIComponent(url.split('text=')[1])).toBe(m)
   })
 })

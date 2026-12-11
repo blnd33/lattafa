@@ -110,6 +110,39 @@ export function orderMessage(
   return photo ? `${said.join('\n')}\n\n${photo}` : said.join('\n')
 }
 
+/**
+ * The whole basket as one message, for the shop to read.
+ *
+ * Written in Arabic whatever language the guest was browsing in, because the shop reads Arabic — so the labels
+ * below are plain text here rather than i18n keys. The perfume goes by its Arabic name where it has one.
+ *
+ * The bottle's picture only rides along when the order is a single perfume: WhatsApp draws a preview for one
+ * address and there is nothing sensible for it to show when several are named.
+ */
+export function basketMessage(
+  items: { product: MenuProduct; size: MenuSize; qty: number }[],
+  who: Delivery,
+  { showPrices, photo }: { showPrices: boolean; photo?: string | null },
+): string {
+  const iqd = menuWord('ar', 'iqd')
+  const priced = showPrices ? items.filter((i) => i.size.priceIQD !== null) : []
+
+  const lines = items.map(({ product, size, qty }) => {
+    const name = product.name.ar || product.name.en || product.name.ku
+    const money = showPrices && size.priceIQD !== null ? ` — ${fmt(size.priceIQD * qty)} ${iqd}` : ''
+    return `• ${name} — ${size.label} × ${qty}${money}`
+  })
+
+  const blocks = [
+    menuWord('ar', 'wa_hello'),
+    lines.join('\n'),
+    priced.length ? `المجموع: ${fmt(priced.reduce((n, i) => n + (i.size.priceIQD ?? 0) * i.qty, 0))} ${iqd}` : null,
+    [`المدينة: ${who.city}`, `العنوان: ${who.address}`, `الهاتف: ${who.phone}`].join('\n'),
+    items.length === 1 ? photo || null : null,
+  ]
+  return blocks.filter(Boolean).join('\n\n')
+}
+
 /** The product picture as a whole address, which is what WhatsApp needs to show it. */
 export function photoUrl(image: string | null): string | null {
   if (!image) return null
