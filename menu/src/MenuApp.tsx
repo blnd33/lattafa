@@ -7,6 +7,7 @@ import { fmt } from '@/lib/money'
 import { useUI } from '@/store/ui'
 import { cachedMenu, DEFAULT_MENU, fetchMenu, fromPrice, isPreview, menuSettings, PREVIEW, priceBands, soldOut, type HeroMedia, type MenuData, type MenuProduct, type MenuSettings, type PreviewMessage } from './api'
 import { htmlLangOf, isRtlLang, useMenuT, type MenuT } from './i18n'
+import { noteSearchWords } from './notes'
 import { OrderBar } from './OrderBar'
 import { ProductSheet } from './ProductSheet'
 
@@ -80,7 +81,8 @@ export function MenuApp() {
       const price = fromPrice(p)
       if (price < lo || price >= hi) return false
       if (!q) return true
-      const hay = [p.name.en, p.name.ar, p.name.ku, p.brand, ...p.notes.top, ...p.notes.heart, ...p.notes.base, ...p.scentFamilies].join(' ').toLowerCase()
+      // notes answer to either language, so "vanilla" and "فانيليا" both find the same perfumes
+      const hay = [p.name.en, p.name.ar, p.name.ku, p.brand, ...noteSearchWords(p.notes), ...p.scentFamilies].join(' ').toLowerCase()
       return hay.includes(q)
     })
   }, [products, f, bands])

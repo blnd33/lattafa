@@ -6,6 +6,7 @@ import { fmt } from '@/lib/money'
 import { useUI } from '@/store/ui'
 import { menuSettings, orderNumber, soldOut, type MenuData, type MenuProduct } from './api'
 import { useMenuT } from './i18n'
+import { noteWord } from './notes'
 import { AddSize } from './OrderBar'
 import { orderMessage, photoUrl } from './order'
 
@@ -45,7 +46,9 @@ export function ProductSheet({ product: p, data, onClose }: { product: MenuProdu
   }, [onClose])
 
   const SeasonIcon = p.season === 'winter' ? Snowflake : p.season === 'summer' ? Sun : SunSnow
-  const notes: [string, string[]][] = [[t('top'), p.notes.top], [t('heart'), p.notes.heart], [t('base'), p.notes.base]]
+  // the catalogue holds one set of notes, in English — each is said in the reader's language on the way out
+  const say = (n: string[]) => n.map((x) => noteWord(lang, x))
+  const notes: [string, string[]][] = [[t('top'), say(p.notes.top)], [t('heart'), say(p.notes.heart)], [t('base'), say(p.notes.base)]]
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
