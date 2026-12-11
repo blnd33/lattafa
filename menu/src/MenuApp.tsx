@@ -129,7 +129,7 @@ export function MenuApp() {
         </section>
       </main>
       <Footer t={t} store={data?.store} />
-      {open && data && <ProductSheet product={open} data={data} onClose={() => setOpen(null)} />}
+      {open && data && <ProductSheet product={open} data={data} onClose={() => setOpen(null)} onOrder={() => { setOpen(null); setOrderOpen(true) }} />}
       {data && <OrderBar data={data} lang={lang} open={orderOpen} onOpenChange={setOrderOpen} />}
     </div>
   )

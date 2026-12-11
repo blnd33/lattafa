@@ -1,10 +1,9 @@
 /**
- * Ordering from the menu: a shop picks sizes, says who they are, and sends it. It is a request, not a sale —
- * no prices are agreed here; the delegate takes the order and settles the money when the goods are handed over.
- * The basket is kept on the phone so a reload (or a slow signal) never loses it.
+ * Ordering from the menu: the guest picks sizes, says where it should go, and hands the whole order to their own
+ * WhatsApp. It is a request, not a sale — the shop replies to confirm before anything is sent out. The basket and
+ * the address are kept on the phone so a reload (or a slow signal) never loses either.
  */
 import { useSyncExternalStore } from 'react'
-import type { I18nText, Lang } from '@/data/types'
 import { fmt } from '@/lib/money'
 import type { MenuProduct, MenuSize } from './api'
 import { menuWord } from './i18n'
@@ -86,29 +85,7 @@ export function basketItems(products: MenuProduct[]): { product: MenuProduct; si
   return lines.flatMap((l) => { const m = sizes.get(l.variantId); return m ? [{ ...m, qty: l.qty }] : [] })
 }
 
-/* ───────── asking about one perfume on WhatsApp ───────── */
-
-/**
- * The WhatsApp message for a single perfume: the customer's own language first, then the same line in Arabic,
- * because the shop answers in Arabic whoever is asking. A customer already reading Arabic gets the one line.
- *
- * `priceIQD` is null when the shop has chosen not to show prices — then the message asks without naming one.
- * `photo` is appended as a plain address, which is as close to sending the bottle as a link can get: WhatsApp
- * carries text only, so it draws the picture as a preview under the message.
- */
-export function orderMessage(
-  { lang, name, label, priceIQD }: { lang: Lang; name: I18nText; label: string; priceIQD: number | null },
-  photo?: string | null,
-): string {
-  const line = (l: Lang) => [
-    `${menuWord(l, 'wa_hello')} ${name[l] || name.en || name.ar || name.ku}`,
-    label,
-    priceIQD === null ? null : `${fmt(priceIQD)} ${menuWord(l, 'iqd')}`,
-  ].filter(Boolean).join(' — ')
-
-  const said = lang === 'ar' ? [line('ar')] : [line(lang), line('ar')]
-  return photo ? `${said.join('\n')}\n\n${photo}` : said.join('\n')
-}
+/* ───────── the order, on its way to WhatsApp ───────── */
 
 /**
  * The whole basket as one message, for the shop to read.
@@ -149,28 +126,8 @@ export function photoUrl(image: string | null): string | null {
   try { return new URL(image, location.origin).href } catch { return null }
 }
 
-/* ───────── sending the whole basket to the shop ───────── */
-
-export interface OrderSender { shopName: string; phone: string; note: string }
-
-/**
- * Sends the order. Returns its number, which the shop can quote on the phone.
- * Throws `'busy'` when too many orders came from here in the last hour, `'gone'` when something is no longer on sale.
+/*
+ * The menu used to post the basket to `/api/v1/orders` for a delegate to work. Since 12 December the whole order
+ * goes to the shop's WhatsApp instead, at the owner's choosing, so nothing here reaches the server. The route and
+ * the orders already in it are untouched.
  */
-export async function placeOrder(who: OrderSender): Promise<number> {
-  const items = lines.filter((l) => l.qty > 0)
-  if (!items.length) throw new Error('empty')
-  const r = await fetch('/api/v1/orders', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ shopName: who.shopName.trim(), phone: who.phone.trim(), note: who.note.trim(), items }),
-  })
-  if (r.status === 429) throw new Error('busy')
-  if (!r.ok) {
-    const code = await r.json().then((b: { error?: { code?: string } }) => b.error?.code).catch(() => undefined)
-    throw new Error(code === 'product_unavailable' ? 'gone' : 'failed')
-  }
-  const { order } = (await r.json()) as { order: { number: number } }
-  basket.clear()
-  return order.number
-}

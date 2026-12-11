@@ -146,3 +146,27 @@ describe('the order panel', () => {
     expect(text).not.toMatch(/45,000/)
   })
 })
+
+describe('the WhatsApp button on a perfume', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    basket.clear()
+    useUI.setState({ lang: 'ar' })
+    window.history.replaceState(null, '', '/menu/?preview=1')
+    vi.stubGlobal('open', vi.fn())
+  })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
+
+  it('puts the perfume in the basket and opens the order panel, instead of leaving for WhatsApp', async () => {
+    render(<MenuApp />)
+    send(data())
+    await userEvent.click(screen.getAllByRole('button', { name: 'خمرة' })[0])
+    const sheet = screen.getByRole('dialog', { name: 'خمرة' })
+    expect(within(sheet).queryByRole('link', { name: /اطلب عبر واتساب/ })).toBeNull() // no longer a way out of the page
+
+    await userEvent.click(within(sheet).getByRole('button', { name: /اطلب عبر واتساب/ }))
+    expect(basket.qtyOf('k-100')).toBe(1)
+    expect(within(panel()).getByLabelText('المدينة')).toBeInTheDocument()
+    expect(window.open).not.toHaveBeenCalled() // nothing leaves until the address is given
+  })
+})

@@ -55,9 +55,9 @@ describe('menu live preview', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Yara' })[0])
     const sheet = screen.getByRole('dialog', { name: 'Yara' })
     expect(within(sheet).getByText('Ask us for the price')).toBeInTheDocument()
-    const order = within(sheet).getByRole('link', { name: /Order via WhatsApp/ })
-    expect(order.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/9647501112222\?text=/)
-    expect(decodeURIComponent(order.getAttribute('href')!.split('text=')[1])).not.toMatch(/IQD/)
+    // ordering asks where it is going first, so the button opens the order panel rather than leaving the page
+    await userEvent.click(within(sheet).getByRole('button', { name: /Order via WhatsApp/ }))
+    expect(within(screen.getByRole('dialog', { name: 'Your order' })).getByLabelText('City')).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 
