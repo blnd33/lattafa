@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ChevronDown, MapPin, Pause, Phone, Play, RefreshCw, Search, Star, WifiOff } from 'lucide-react'
 import { BrandMark, CodaLink, Logo, ProductImage } from '@/components/ui/Brand'
 import { cn } from '@/components/ui/cn'
@@ -301,41 +301,83 @@ function HeroVideo({ m, play, current }: { m: HeroMedia; play: boolean; current:
   return <video ref={ref} src={m.src} poster={m.poster ?? undefined} muted loop playsInline autoPlay={play} preload={play ? 'auto' : current ? 'metadata' : 'none'} className="size-full object-cover" />
 }
 
+/**
+ * Search and the filters, kept within reach at the top of the list.
+ *
+ * **It folds while the guest reads.** Opened in full it is a third of a phone's screen, and it is pinned, so it
+ * followed the guest down 246 perfumes taking that third with it. Below `sm` it now keeps only the search box
+ * once the guest scrolls away from the top, and opens again the moment they look back up — a flick is enough.
+ *
+ * Folding costs the bar screen, never its place in the page: the pinned box keeps the height it had when open and
+ * only the painted part shrinks, so the perfumes underneath never shift while the guest is reading them. What is
+ * left is clear and lets taps through to the perfumes behind it. The box must stay a child of the list's own
+ * container, or it would be pinned to nothing and leave the screen on the first scroll.
+ */
 function FilterBar({ t, f, setF, brands, bands }: { t: MenuT; f: Filters; setF: (f: Filters) => void; brands: string[]; bands: Bands }) {
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF({ ...f, [k]: v })
+  const box = useRef<HTMLDivElement>(null)
+  const [reserve, setReserve] = useState<number>()
+  const [folded, setFolded] = useState(false)
+
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY)
+      if (y < 240) setFolded(false)            // still near the filters: leave them open
+      else if (y > last + 6) setFolded(true)   // reading on
+      else if (y < last - 6) setFolded(false)  // looking back up
+      last = y
+    }
+    const onResize = () => setFolded(false)    // a turned phone re-measures from the open bar
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize)
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onResize) }
+  }, [])
+
+  // the height to hold open underneath, read while the bar is open
+  useLayoutEffect(() => {
+    if (folded || !box.current) return
+    const h = box.current.offsetHeight
+    setReserve((p) => (p === h ? p : h))
+  })
+
+  const away = folded ? 'hidden sm:block' : undefined
   return (
-    <div className="sticky top-[calc(env(safe-area-inset-top)+4rem+1px)] z-20 -mx-4 mb-6 space-y-3 bg-bg/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
-      <div className={cn('grid gap-2', bands ? 'sm:grid-cols-[1fr_auto_auto]' : 'sm:grid-cols-[1fr_auto]')}>
-        <label className="relative block">
-          <span className="sr-only">{t('search_ph')}</span>
-          <Search className="pointer-events-none absolute start-3.5 top-1/2 size-5 -translate-y-1/2 text-fg-2" />
-          <input type="search" value={f.q} onChange={(e) => set('q', e.target.value)} placeholder={t('search_ph')}
-            className="h-12 w-full rounded-2xl border border-line bg-surface ps-11 pe-4 text-base outline-none placeholder:text-fg-2 focus:border-gold" />
-        </label>
-        <Select value={f.brand} onChange={(v) => set('brand', v)} label={t('brand_all')} options={[['all', t('brand_all')], ...brands.map((b): [string, string] => [b, b])]} />
-        {bands && <Select value={f.price} onChange={(v) => set('price', v as PriceKey)} label={t('price_any')} options={[['any', t('price_any')], ['p1', t('p1', { a: fmt(bands[0]) })], ['p2', t('p2', { a: fmt(bands[0]), b: fmt(bands[1]) })], ['p3', t('p3', { b: fmt(bands[1]) })]]} />}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label={t('g_all')} className="flex gap-1 rounded-full border border-line bg-surface p-1">
-          {GENDERS.map((g) => (
-            <button key={g} type="button" aria-pressed={f.gender === g} onClick={() => set('gender', g)}
-              className={cn('min-h-9 rounded-full px-3.5 text-sm font-medium transition', f.gender === g ? 'bg-gold text-ink' : 'text-fg-2 hover:text-fg')}>{t(`g_${g}`)}</button>
-          ))}
+    <div className="pointer-events-none sticky top-[calc(env(safe-area-inset-top)+4rem+1px)] z-20 -mx-4 mb-6 sm:-mx-6" style={{ minHeight: reserve }}>
+      <div ref={box} className="pointer-events-auto space-y-3 bg-bg/90 px-4 py-3 backdrop-blur sm:px-6">
+        <div className={cn('grid gap-2', bands ? 'sm:grid-cols-[1fr_auto_auto]' : 'sm:grid-cols-[1fr_auto]')}>
+          <label className="relative block">
+            <span className="sr-only">{t('search_ph')}</span>
+            <Search className="pointer-events-none absolute start-3.5 top-1/2 size-5 -translate-y-1/2 text-fg-2" />
+            <input type="search" value={f.q} onChange={(e) => set('q', e.target.value)} placeholder={t('search_ph')}
+              className="h-12 w-full rounded-2xl border border-line bg-surface ps-11 pe-4 text-base outline-none placeholder:text-fg-2 focus:border-gold" />
+          </label>
+          <Select value={f.brand} onChange={(v) => set('brand', v)} label={t('brand_all')} className={away} options={[['all', t('brand_all')], ...brands.map((b): [string, string] => [b, b])]} />
+          {bands && <Select value={f.price} onChange={(v) => set('price', v as PriceKey)} label={t('price_any')} className={away} options={[['any', t('price_any')], ['p1', t('p1', { a: fmt(bands[0]) })], ['p2', t('p2', { a: fmt(bands[0]), b: fmt(bands[1]) })], ['p3', t('p3', { b: fmt(bands[1]) })]]} />}
         </div>
-        <div className="scroll-hide -mx-1 flex max-w-full gap-2 overflow-x-auto px-1">
-          {FAMILIES.map((x) => (
-            <button key={x} type="button" aria-pressed={f.family === x} onClick={() => set('family', x)}
-              className={cn('min-h-9 shrink-0 rounded-full border px-3.5 text-sm font-medium transition', f.family === x ? 'border-gold bg-gold/15 text-gold-light' : 'border-line text-fg-2 hover:text-fg')}>{t(`f_${x}`)}</button>
-          ))}
+        <div className={cn('flex flex-wrap items-center gap-2', folded && 'hidden sm:flex')}>
+          <div role="group" aria-label={t('g_all')} className="flex gap-1 rounded-full border border-line bg-surface p-1">
+            {GENDERS.map((g) => (
+              <button key={g} type="button" aria-pressed={f.gender === g} onClick={() => set('gender', g)}
+                className={cn('min-h-9 rounded-full px-3.5 text-sm font-medium transition', f.gender === g ? 'bg-gold text-ink' : 'text-fg-2 hover:text-fg')}>{t(`g_${g}`)}</button>
+            ))}
+          </div>
+          <div className="scroll-hide -mx-1 flex max-w-full gap-2 overflow-x-auto px-1">
+            {FAMILIES.map((x) => (
+              <button key={x} type="button" aria-pressed={f.family === x} onClick={() => set('family', x)}
+                className={cn('min-h-9 shrink-0 rounded-full border px-3.5 text-sm font-medium transition', f.family === x ? 'border-gold bg-gold/15 text-gold-light' : 'border-line text-fg-2 hover:text-fg')}>{t(`f_${x}`)}</button>
+            ))}
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-function Select({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: [string, string][]; label: string }) {
+function Select({ value, onChange, options, label, className }: { value: string; onChange: (v: string) => void; options: [string, string][]; label: string; className?: string }) {
   return (
-    <label className="relative block">
+    <label className={cn('relative block', className)}>
       <span className="sr-only">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}
         className="h-12 w-full appearance-none rounded-2xl border border-line bg-surface ps-4 pe-10 text-sm font-medium outline-none focus:border-gold sm:w-48">

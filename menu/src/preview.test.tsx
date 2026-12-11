@@ -117,3 +117,73 @@ describe('menu live preview', () => {
     }
   })
 })
+
+describe('the filter bar folds while the guest reads the list', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    useUI.setState({ lang: 'en' })
+    window.history.replaceState(null, '', '/menu/?preview=1')
+  })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
+
+  const scrollTo = (y: number) => act(() => {
+    Object.defineProperty(window, 'scrollY', { value: y, configurable: true, writable: true })
+    window.dispatchEvent(new Event('scroll'))
+  })
+  /** The brand picker and the scent chips are the two parts that step aside; the search box never does. */
+  const brandRow = () => screen.getByRole('combobox', { name: 'All brands' }).parentElement!
+  const chipRow = () => screen.getByRole('button', { name: 'All scents' }).parentElement!.parentElement!
+
+  it('keeps only the search box once the guest scrolls down, and opens again when they look back up', () => {
+    render(<MenuApp />)
+    send(data())
+
+    // at the top of the page the bar is open
+    expect(brandRow()).not.toHaveClass('hidden')
+    expect(chipRow()).not.toHaveClass('hidden')
+
+    // reading down the list: the filters step aside, the search box stays
+    scrollTo(900)
+    expect(brandRow()).toHaveClass('hidden')
+    expect(chipRow()).toHaveClass('hidden')
+    expect(screen.getByRole('searchbox')).toBeInTheDocument()
+
+    // carrying on down keeps them away
+    scrollTo(1800)
+    expect(chipRow()).toHaveClass('hidden')
+
+    // the smallest look back up brings them back — no need to reach the top
+    scrollTo(1740)
+    expect(brandRow()).not.toHaveClass('hidden')
+    expect(chipRow()).not.toHaveClass('hidden')
+
+    // and near the top they stay open whichever way the guest is going
+    scrollTo(100)
+    scrollTo(160)
+    expect(chipRow()).not.toHaveClass('hidden')
+  })
+
+  it('holds its place in the page, so the perfumes underneath never shift', () => {
+    // jsdom lays nothing out, so the bar is told what it measures: open it is tall, folded it is short
+    let measures = 286
+    const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => measures })
+    try {
+      render(<MenuApp />)
+      send(data())
+      const pinned = () => screen.getByRole('searchbox').closest('.sticky') as HTMLElement
+      expect(pinned().style.minHeight).toBe('286px')
+
+      measures = 84 // what it would measure folded — and must not be written down
+      scrollTo(900)
+      expect(chipRow()).toHaveClass('hidden')          // folded, so it gives up screen
+      expect(pinned().style.minHeight).toBe('286px')   // and no height at all in the page
+
+      measures = 286
+      scrollTo(840)                                     // open again, and still the same place
+      expect(pinned().style.minHeight).toBe('286px')
+    } finally {
+      if (real) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', real)
+    }
+  })
+})
