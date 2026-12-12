@@ -35,6 +35,13 @@ const put = (variantId: string, qty = 1) => act(() => basket.set(variantId, qty)
 const openPanel = async () => userEvent.click(screen.getByRole('button', { name: /الطلب ·/ }))
 const panel = () => screen.getByRole('dialog', { name: 'طلبك' })
 const box = (label: string) => within(panel()).getByLabelText(label)
+const fillAndSend = async (who = { city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' }) => {
+  await userEvent.type(box('المدينة'), who.city)
+  await userEvent.type(box('العنوان'), who.address)
+  await userEvent.type(box('رقم الهاتف'), who.phone)
+  await userEvent.click(within(panel()).getByRole('button', { name: 'إرسال الطلب' }))
+}
+const sentText = () => decodeURIComponent(String((window.open as ReturnType<typeof vi.fn>).mock.calls[0][0]).split('text=')[1])
 
 describe('the order panel', () => {
   beforeEach(() => {
@@ -45,14 +52,6 @@ describe('the order panel', () => {
     vi.stubGlobal('open', vi.fn())
   })
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
-
-  const fillAndSend = async (who = { city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' }) => {
-    await userEvent.type(box('المدينة'), who.city)
-    await userEvent.type(box('العنوان'), who.address)
-    await userEvent.type(box('رقم الهاتف'), who.phone)
-    await userEvent.click(within(panel()).getByRole('button', { name: 'إرسال الطلب' }))
-  }
-  const sentText = () => decodeURIComponent(String((window.open as ReturnType<typeof vi.fn>).mock.calls[0][0]).split('text=')[1])
 
   it('asks for the city, the address and the phone, in that order, and opens WhatsApp with them', async () => {
     render(<MenuApp />)
@@ -71,7 +70,7 @@ describe('the order panel', () => {
     expect(text).toContain('• اسد — 100 ml × 2 — 70,000')
     expect(text).toContain('المدينة: دهوك')
     expect(text).toContain('العنوان: مزي مول')
-    expect(text).toContain('الهاتف: 0750 123 4567')
+    expect(text).toContain('الهاتف: ‎0750 123 4567')
   })
 
   it('refuses to send with a blank city or address, saying which', async () => {
@@ -98,7 +97,7 @@ describe('the order panel', () => {
     await fillAndSend({ city: 'دهوك', address: 'مزي مول', phone: '٠٧٥٠١٢٣٤٥٦٧' })
     expect(within(panel()).queryByRole('alert')).toBeNull()
     expect(window.open).toHaveBeenCalledTimes(1)
-    expect(sentText()).toContain('الهاتف: ٠٧٥٠١٢٣٤٥٦٧')
+    expect(sentText()).toContain('الهاتف: ‎٠٧٥٠١٢٣٤٥٦٧')
   })
 
   it('keeps the basket after sending, and empties it only when asked', async () => {
@@ -168,5 +167,63 @@ describe('the WhatsApp button on a perfume', () => {
     expect(basket.qtyOf('k-100')).toBe(1)
     expect(within(panel()).getByLabelText('المدينة')).toBeInTheDocument()
     expect(window.open).not.toHaveBeenCalled() // nothing leaves until the address is given
+  })
+})
+
+describe('when the order cannot actually reach the shop', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    basket.clear()
+    useUI.setState({ lang: 'ar' })
+    window.history.replaceState(null, '', '/menu/?preview=1')
+    vi.stubGlobal('open', vi.fn())
+  })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
+
+  it('offers no way to order at all when the shop has no usable WhatsApp number', async () => {
+    render(<MenuApp />)
+    send(data({ store: { name: 'Lattafa', tagline: '', phone: '', address: '', city: 'Duhok' } }))
+    put('k-100')
+    expect(screen.queryByRole('button', { name: /الطلب ·/ })).toBeNull() // no bar promising an order it cannot send
+    await userEvent.click(screen.getAllByRole('button', { name: 'خمرة' })[0])
+    expect(within(screen.getByRole('dialog', { name: 'خمرة' })).queryByRole('button', { name: /اطلب عبر واتساب/ })).toBeNull()
+  })
+
+  it('leaves a link to tap when the browser refused to open WhatsApp', async () => {
+    render(<MenuApp />)
+    send(data())
+    put('k-100')
+    await openPanel()
+    await fillAndSend()
+    const again = within(panel()).getByRole('link', { name: /لم يفتح/ })
+    expect(again.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/9647501112222\?text=/)
+    expect(decodeURIComponent(again.getAttribute('href')!.split('text=')[1])).toContain('المدينة: دهوك')
+  })
+
+  it('does not send the guest to an empty panel from a size that is sold out', async () => {
+    const twoSizes: MenuProduct = {
+      ...KHAMRAH,
+      sizes: [
+        { id: 'k-50', label: '50 ml', size: 50, unit: 'ml', ml: 50, priceIQD: 30000, available: false },
+        { id: 'k-100', label: '100 ml', size: 100, unit: 'ml', ml: 100, priceIQD: 45000, available: true },
+      ],
+    }
+    render(<MenuApp />)
+    send(data({ products: [twoSizes] }))
+    await userEvent.click(screen.getAllByRole('button', { name: 'خمرة' })[0])
+    const sheet = screen.getByRole('dialog', { name: 'خمرة' })
+    await userEvent.click(within(sheet).getByRole('radio', { name: /50 ml/ }))
+    expect(within(sheet).queryByRole('button', { name: /اطلب عبر واتساب/ })).toBeNull()
+    expect(basket.units()).toBe(0)
+  })
+
+  it('lets the guest empty a basket whose sizes have all left the menu', async () => {
+    render(<MenuApp />)
+    send(data())
+    put('k-100')
+    send(data({ products: [ASAD] }))
+    await openPanel()
+    await userEvent.click(within(panel()).getByRole('button', { name: 'إفراغ السلة' }))
+    expect(basket.units()).toBe(0)
   })
 })

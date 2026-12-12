@@ -106,8 +106,8 @@ export function ProductSheet({ product: p, data, onClose, onOrder }: { product: 
               <div className="flex flex-wrap items-center gap-2">
                 {/* add this size quietly, or add it and go straight on to saying where it should go */}
                 <AddSize variantId={size.id} disabled={!size.available} />
-                {wa && !soldOut(p) && (
-                  <button type="button" onClick={() => { if (size.available) basket.add(size.id); onOrder() }}
+                {wa && !soldOut(p) && size.available && (
+                  <button type="button" onClick={() => { basket.add(size.id); onOrder() }}
                     className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-gradient-to-b from-gold-light to-gold px-5 font-semibold text-ink hover:brightness-105">
                     <MessageCircle className="size-5" />{t('order')}
                   </button>

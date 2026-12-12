@@ -21,7 +21,7 @@ const en = {
   add: 'Add', in_basket: 'In your order: {n}', basket: 'Your order', basket_n: 'Order · {n} item(s)', send_order: 'Send the order', remove: 'Remove', empty_basket: 'Nothing chosen yet. Tap Add on a perfume.',
   city: 'City', city_ph: 'Duhok', address: 'Address', address_ph: 'Area, street, a landmark', your_phone: 'Phone number', your_phone_ph: '0750 000 0000',
   need_city: 'Please write your city.', need_address: 'Please write the address we should deliver to.', need_phone: 'Please write a phone number we can call.',
-  sent_title: 'Order sent', wa_opened: 'Your order is open in WhatsApp — press send there.', empty_now: 'Empty the basket', sent_done: 'Done',
+  sent_title: 'Order sent', wa_retry: 'Didn’t it open? Tap here.', wa_opened: 'Your order is open in WhatsApp — press send there.', empty_now: 'Empty the basket', sent_done: 'Done',
 }
 export type MenuKey = keyof typeof en
 
@@ -41,7 +41,7 @@ const ar: Record<MenuKey, string> = {
   add: 'أضف', in_basket: 'في طلبك: {n}', basket: 'طلبك', basket_n: 'الطلب · {n} صنف', send_order: 'إرسال الطلب', remove: 'إزالة', empty_basket: 'لم تختر شيئاً بعد. اضغط «أضف» على أي عطر.',
   city: 'المدينة', city_ph: 'دهوك', address: 'العنوان', address_ph: 'المنطقة، الشارع، أقرب نقطة دالة', your_phone: 'رقم الهاتف', your_phone_ph: '0750 000 0000',
   need_city: 'يرجى كتابة المدينة.', need_address: 'يرجى كتابة العنوان الذي نوصل إليه.', need_phone: 'يرجى كتابة رقم هاتف يمكننا الاتصال به.',
-  sent_title: 'تم إرسال الطلب', wa_opened: 'طلبك مفتوح في واتساب — اضغط إرسال هناك.', empty_now: 'إفراغ السلة', sent_done: 'تم',
+  sent_title: 'تم إرسال الطلب', wa_retry: 'لم يفتح؟ اضغط هنا.', wa_opened: 'طلبك مفتوح في واتساب — اضغط إرسال هناك.', empty_now: 'إفراغ السلة', sent_done: 'تم',
 }
 
 const ku: Record<MenuKey, string> = {
@@ -60,7 +60,7 @@ const ku: Record<MenuKey, string> = {
   add: 'زیادی بکە', in_basket: 'لە داواکاریەکەتدا: {n}', basket: 'داواکاریەکەت', basket_n: 'داواکاری · {n} شت', send_order: 'داواکاریەکە بنێرە', remove: 'لابردن', empty_basket: 'هێشتا هیچت هەڵنەبژاردووە. لەسەر عەترێک «زیادی بکە» دابگرە.',
   city: 'شار', city_ph: 'دهۆک', address: 'ناونیشان', address_ph: 'گەڕەک، شەقام، نزیکترین نیشانە', your_phone: 'ژمارەی تەلەفۆن', your_phone_ph: '٠٧٥٠ ٠٠٠ ٠٠٠٠',
   need_city: 'تکایە ناوی شارەکەت بنووسە.', need_address: 'تکایە ئەو ناونیشانە بنووسە کە بۆی دەنێرین.', need_phone: 'تکایە ژمارەیەک بنووسە کە پەیوەندیت پێوە بکەین.',
-  sent_title: 'داواکاری نێردرا', wa_opened: 'داواکاریەکەت لە واتسئاپدا کراوەتەوە — لەوێ ناردن دابگرە.', empty_now: 'سەبەتەکە بەتاڵ بکە', sent_done: 'تەواو',
+  sent_title: 'داواکاری نێردرا', wa_retry: 'نەکرایەوە؟ لێرە دابگرە.', wa_opened: 'داواکاریەکەت لە واتسئاپدا کراوەتەوە — لەوێ ناردن دابگرە.', empty_now: 'سەبەتەکە بەتاڵ بکە', sent_done: 'تەواو',
 }
 
 const DICT: Record<Lang, Record<MenuKey, string>> = { en, ar, ku }

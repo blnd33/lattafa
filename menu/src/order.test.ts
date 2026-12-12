@@ -56,7 +56,7 @@ describe('the whole basket, written out for WhatsApp', () => {
     expect(m).toContain('المجموع: 115,000')
     expect(m).toContain('المدينة: دهوك')
     expect(m).toContain('العنوان: مزي مول')
-    expect(m).toContain('الهاتف: 0750 123 4567')
+    expect(m).toContain('الهاتف: ‎0750 123 4567')
   })
 
   it('leaves prices out when the shop has hidden them', () => {
@@ -84,5 +84,25 @@ describe('the whole basket, written out for WhatsApp', () => {
     const url = `https://wa.me/9647501112222?text=${encodeURIComponent(m)}`
     expect(() => new URL(url)).not.toThrow()
     expect(decodeURIComponent(url.split('text=')[1])).toBe(m)
+  })
+})
+
+describe('what the total may claim', () => {
+  const who = { city: 'دهوك', address: 'مزي مول', phone: '0750 123 4567' }
+  const line = (ar: string, priceIQD: number | null) => ({
+    product: { name: { en: ar, ar, ku: '' } } as MenuProduct,
+    size: { label: '100 ml', priceIQD } as MenuSize,
+    qty: 1,
+  })
+
+  it('leaves the total out when any line has no price, rather than naming a figure that is not the whole order', () => {
+    const m = basketMessage([line('خمرة', 45000), line('اسد', null)], who, { showPrices: true })
+    expect(m).toContain('• خمرة — 100 ml × 1 — 45,000')
+    expect(m).toContain('• اسد — 100 ml × 1')
+    expect(m).not.toContain('المجموع')
+  })
+
+  it('writes the phone left to right, so a shop reading the message does not see the groups reversed', () => {
+    expect(basketMessage([line('خمرة', 45000)], who, { showPrices: true })).toContain('الهاتف: \u200E0750 123 4567')
   })
 })

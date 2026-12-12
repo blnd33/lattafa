@@ -110,11 +110,17 @@ export function basketMessage(
     return `• ${name} — ${size.label} × ${qty}${money}`
   })
 
+  // A total is only a total when every line is in it: one "ask us for the price" size and the figure below
+  // would read as the whole order while being short of it, which is the wrong thing to say on a money call.
+  const whole = priced.length === items.length && priced.length > 0
+
   const blocks = [
     menuWord('ar', 'wa_hello'),
     lines.join('\n'),
-    priced.length ? `المجموع: ${fmt(priced.reduce((n, i) => n + (i.size.priceIQD ?? 0) * i.qty, 0))} ${iqd}` : null,
-    [`المدينة: ${who.city}`, `العنوان: ${who.address}`, `الهاتف: ${who.phone}`].join('\n'),
+    whole ? `المجموع: ${fmt(priced.reduce((n, i) => n + (i.size.priceIQD ?? 0) * i.qty, 0))} ${iqd}` : null,
+    // the mark before the number keeps its groups in the order they were typed: an Arabic line would otherwise
+    // lay 0750 123 4567 out right-to-left, and the shop would copy the number down backwards
+    [`المدينة: ${who.city}`, `العنوان: ${who.address}`, `الهاتف: ‎${who.phone}`].join('\n'),
     items.length === 1 ? photo || null : null,
   ]
   return blocks.filter(Boolean).join('\n\n')
