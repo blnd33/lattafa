@@ -314,6 +314,10 @@ export const admin: Dict = {
   'rep.dl_receive_part': 'استلام هذا المبلغ',
   'rep.dl_receive_amount': 'استلام {amount}',
   'rep.dl_part_ok': 'تم استلام {paid}: أُضيفت {n} فاتورة ({amount}) إلى مبيعات اليوم.',
+  'rep.dl_undo': 'إلغاء آخر استلام',
+  'rep.dl_undo_title': 'إلغاء استلام {when}؟',
+  'rep.dl_undo_msg': 'تعود الفواتير التي أضافها إلى مبيعات المتجر إلى «لم يُستلم بعد»، ويُحسب المال أنه ما زال مع {name}. ثم يمكنك استلام المبلغ الصحيح.',
+  'rep.dl_undone_ok': 'تم الإلغاء: {n} فاتورة ({amount}) عادت غير مستلمة.',
   'rep.export_csv': 'تصدير CSV',
   'rep.print': 'طباعة',
 

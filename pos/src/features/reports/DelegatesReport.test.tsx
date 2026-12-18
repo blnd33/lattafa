@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ConfirmProvider } from '@/components/ui/Modal'
 import { setApiToken } from '@/services/api'
 import { setServerMode } from '@/services/mode'
 import { useUI } from '@/store/ui'
@@ -20,6 +21,7 @@ function summary(state: 'open' | 'part' | 'all'): DelegatesSummary {
     waiting: state === 'all' ? none : state === 'part' ? { bills: 1, usd: 40, iqd: 0 } : { bills: 3, usd: 113.5, iqd: 0 },
     cashIQD: 0, cashUSD: state === 'all' ? 0 : state === 'part' ? 13.5 : 113.5,
     paidIQD: 0, paidUSD: state === 'part' ? 100 : 0, creditIQD: state === 'part' ? 38690 : 0,
+    lastReceive: state === 'open' ? null : { at: new Date(2026, 11, 17, 22, 58).getTime(), kind: state === 'part' ? 'part' as const : 'all' as const },
   }
   return { from: 0, to: 1, rate: 1460, delegates: [row], totals: { bills: 3, units: 4, sold: row.sold, received: row.received, waiting: row.waiting, cashIQD: 0, cashUSD: row.cashUSD, paidIQD: 0, paidUSD: row.paidUSD } }
 }
@@ -39,6 +41,7 @@ beforeEach(() => {
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
     if (path.startsWith('/delegates-summary?')) return json(summary(state))
     if (path === '/delegates/u-ahmed/receive-part') { state = 'part'; return json({ bills: 2, sold: { usd: 73.5, iqd: 0 }, paidIQD: 0, paidUSD: 100, creditIQD: 38690 }) }
+    if (path === '/delegates/u-ahmed/undo-receive') { state = 'part'; return json({ at: 0, kind: 'all', bills: 1, sold: { usd: 40, iqd: 0 } }) }
     if (path === '/delegates/u-ahmed/receive-cash') { state = 'all'; return json({ days: ['2026-12-01'], cashIQD: 0, cashUSD: 13.5, bills: 1, sold: { usd: 40, iqd: 0 } }) }
     return new Response('{}', { status: 404 })
   })
@@ -47,7 +50,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); setServerMode(false); setApi
 
 const show = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <DelegatesReport from={0} to={1} />
+    <ConfirmProvider><DelegatesReport from={0} to={1} /></ConfirmProvider>
   </QueryClientProvider>,
 )
 
@@ -80,5 +83,14 @@ describe('Reports → Delegates', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Receive all' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/delegates/u-ahmed/receive-cash')).toBe(true), wait)
     expect(await screen.findByRole('button', { name: 'Nothing to receive' }, wait)).toBeDisabled()
-  }, 20_000)
+
+    // that was a mistake: undo it, after saying yes
+    await user.click(screen.getByRole('button', { name: /Undo last receive/ }))
+    const ask = await screen.findByRole('dialog', {}, wait)
+    expect(ask).toHaveTextContent('go back to “not received yet”')
+    expect(calls.some((c) => c.path.endsWith('/undo-receive'))).toBe(false)
+    await user.click(within(ask).getByRole('button', { name: 'Undo last receive' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/delegates/u-ahmed/undo-receive')).toBe(true), wait)
+    expect(await screen.findByRole('button', { name: 'Receive money' }, wait)).toBeEnabled()
+  }, 30_000)
 })

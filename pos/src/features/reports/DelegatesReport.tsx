@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { HandCoins } from 'lucide-react'
+import { HandCoins, Undo2 } from 'lucide-react'
 import { Avatar, Card, EmptyState, Spinner, Stat } from '@/components/ui/Controls'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
-import { Modal } from '@/components/ui/Modal'
+import { Modal, useConfirm } from '@/components/ui/Modal'
 import { useAction } from '@/hooks/queries'
 import { useT } from '@/i18n'
+import { fmtDateTime } from '@/lib/date'
 import { fmt, fmtUSD } from '@/lib/money'
 import { api } from '@/services/api'
 import { toast } from '@/store/toast'
@@ -20,6 +21,8 @@ export interface DelegateSummaryRow {
   cashIQD: number; cashUSD: number
   /** part payments since the last "Receive all", and what is left of them as credit for his next bills (IQD) */
   paidIQD?: number; paidUSD?: number; creditIQD?: number
+  /** the last time the shop took money from him (part, or all), which can be undone if it was a mistake */
+  lastReceive?: { at: number; kind: 'part' | 'all' } | null
 }
 export interface DelegatesSummary {
   from: number; to: number; rate?: number
@@ -30,6 +33,7 @@ type Received = { bills: number; sold: InCurrency }
 
 export const delegatesSummary = (from: number, to: number) => api<DelegatesSummary>('GET', `/delegates-summary?from=${from}&to=${to}`)
 const receiveAll = (id: string) => api<Received & { cashIQD: number; cashUSD: number }>('POST', `/delegates/${id}/receive-cash`, {})
+const undoReceive = (id: string) => api<Received & { at: number; kind: string }>('POST', `/delegates/${id}/undo-receive`, {})
 const receivePart = (id: string, usd: number, iqd: number) => api<Received & { creditIQD: number }>('POST', `/delegates/${id}/receive-part`, { usd, iqd })
 
 /** "$1,240.50", "$1,240.50 + 25,000 IQD", or dinars alone when nothing was in dollars. */
@@ -46,6 +50,15 @@ export function DelegatesReport({ from, to }: { from: number; to: number }) {
   const t = useT()
   const q = useQuery({ queryKey: ['delegates-summary', from, to], queryFn: () => delegatesSummary(from, to) })
   const [receiving, setReceiving] = useState<DelegateSummaryRow | null>(null)
+  const confirm = useConfirm()
+  const undo = useAction(undoReceive)
+  const onUndo = async (d: DelegateSummaryRow) => {
+    if (!d.lastReceive) return
+    const when = fmtDateTime(d.lastReceive.at)
+    if (!(await confirm({ title: t('rep.dl_undo_title', { when }), message: t('rep.dl_undo_msg', { name: d.name }), confirmLabel: t('rep.dl_undo'), danger: true }))) return
+    const r = await undo(d.id)
+    if (r) toast.success(t('rep.dl_undone_ok', { n: r.bills, amount: money(r.sold) }))
+  }
 
   if (q.isLoading || !q.data) return <div className="grid place-items-center py-16"><Spinner className="size-9" /></div>
   const { delegates, totals } = q.data
@@ -81,8 +94,16 @@ export function DelegatesReport({ from, to }: { from: number; to: number }) {
                   <Figure label={t('rep.dl_waiting')} value={money(d.waiting)} warn={d.waiting.bills > 0} />
                   <Figure label={t('rep.dl_cash')} value={money({ usd: d.cashUSD, iqd: d.cashIQD })}
                     sub={paid ? t('rep.dl_paid_part', { amount: money({ usd: d.paidUSD ?? 0, iqd: d.paidIQD ?? 0 }) }) : undefined} />
-                  <Button variant={nothing ? 'secondary' : 'primary'} icon={<HandCoins className="size-5" />} disabled={nothing}
-                    onClick={() => setReceiving(d)}>{nothing ? t('rep.dl_nothing') : t('rep.dl_receive')}</Button>
+                  <div className="flex flex-col items-stretch gap-1">
+                    <Button variant={nothing ? 'secondary' : 'primary'} icon={<HandCoins className="size-5" />} disabled={nothing}
+                      onClick={() => setReceiving(d)}>{nothing ? t('rep.dl_nothing') : t('rep.dl_receive')}</Button>
+                    {d.lastReceive && (
+                      <button type="button" disabled={undo.busy} onClick={() => void onUndo(d)}
+                        className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-fg-2 underline hover:text-danger disabled:opacity-50">
+                        <Undo2 className="size-3.5" />{t('rep.dl_undo')} · <span className="num">{fmtDateTime(d.lastReceive.at)}</span>
+                      </button>
+                    )}
+                  </div>
                 </Card>
               </li>
             )

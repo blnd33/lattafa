@@ -49,6 +49,7 @@ export const audit: Record<string, string> = {
   'act.delegate.closing_approve': 'داخستنی ڕۆژانە پەسەند کرا',
   'act.delegate.cash_received': 'پارە لە نوێنەر وەرگیرا',
   'act.delegate.cash_part': 'بەشێک لە پارەی نوێنەر وەرگیرا',
+  'act.delegate.receive_undone': 'وەرگرتن لە نوێنەر هەڵوەشێنرایەوە',
   'act.delegate.closing_reject': 'داخستنی ڕۆژانە ڕەتکرایەوە',
   'act.delegate.commission': 'کۆمیشن گۆڕدرا',
   'act.sales.cost_fixed': 'تێچووی فرۆشتنە کۆنەکان چاک کرا',

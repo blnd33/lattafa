@@ -149,6 +149,7 @@ class DelegateService
             // part payments handed over since the last "Receive all", and what is left of them for his next bills
             'paidIQD' => (int) ($open[$u->id] ?? collect())->sum('amount_iqd'), 'paidUSD' => round((float) ($open[$u->id] ?? collect())->sum('amount_usd'), 2),
             'creditIQD' => (int) ($open[$u->id] ?? collect())->sum('value_iqd') - (int) ($open[$u->id] ?? collect())->sum('covered_iqd'),
+            'lastReceive' => ($l = $this->lastReceive($u->id)) ? ['at' => $l['at'], 'kind' => $l['kind']] : null,
         ])->sortByDesc(fn ($r) => $r['sold']['usd'] * 10_000 + $r['sold']['iqd'])->values();
 
         $sum = fn (string $k) => ['usd' => round($rows->sum(fn ($r) => $r[$k]['usd']), 2), 'iqd' => (int) $rows->sum(fn ($r) => $r[$k]['iqd'])];
@@ -662,11 +663,13 @@ class DelegateService
             (clone $uncounted)->update(['counted_at' => $now]);
             // and every part payment before this is settled: everything is in now
             DelegatePayment::open([$delegate->id])->update(['settled_at' => $now]);
+            $previous = []; // what each closing was before, so "Undo last receive" can put it back
             foreach (array_keys($held['days']) as $day) {
                 $day = (string) $day;
                 $c = DelegateClosing::where('user_id', $delegate->id)->where('day', $day)->lockForUpdate()->first();
                 $review = ['status' => 'approved', 'reviewed_by' => $actor->id, 'reviewed_at' => $now, 'review_note' => trim($note)];
                 if ($c) {
+                    $previous[$c->id] = ['status' => $c->status, 'reviewedBy' => $c->reviewed_by, 'reviewedAt' => $c->reviewed_at, 'note' => $c->review_note];
                     $c->update($review);
 
                     continue;
@@ -684,7 +687,7 @@ class DelegateService
                 ]);
             }
             $this->audit->log($actor, 'delegate.cash_received', 'user', $delegate->id,
-                ['delegate' => $delegate->name, 'days' => array_keys($held['days']), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'], 'bills' => $bills->count()]);
+                ['delegate' => $delegate->name, 'days' => array_keys($held['days']), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'], 'bills' => $bills->count(), 'previous' => $previous], null, $now);
         });
 
         return ['days' => array_map('strval', array_keys($held['days'])), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'],
@@ -738,9 +741,76 @@ class DelegateService
             ]);
             $sold = self::inCurrency($counted);
             $this->audit->log($actor, 'delegate.cash_part', 'user', $delegate->id,
-                ['delegate' => $delegate->name, 'payment' => $p->id, 'cashIQD' => $iqd, 'cashUSD' => $usd, 'bills' => $counted->count(), 'credit' => $available - $covered]);
+                ['delegate' => $delegate->name, 'payment' => $p->id, 'cashIQD' => $iqd, 'cashUSD' => $usd, 'bills' => $counted->count(), 'credit' => $available - $covered], null, $now);
 
             return ['bills' => $counted->count(), 'sold' => $sold, 'paidIQD' => $iqd, 'paidUSD' => $usd, 'creditIQD' => $available - $covered];
+        });
+    }
+
+    /**
+     * The last time the shop took money from this delegate — a part payment, or "Receive all" / an approved closing —
+     * or null. `at` is the moment shared by everything that receive changed.
+     *
+     * @return array{at: int, kind: 'part'|'all', payment: ?DelegatePayment}|null
+     */
+    public function lastReceive(string $delegateId): ?array
+    {
+        $closingAt = (int) DelegateClosing::where('user_id', $delegateId)->where('status', 'approved')->max('reviewed_at');
+        $payment = DelegatePayment::where('user_id', $delegateId)->orderByDesc('received_at')->first();
+        if (! $closingAt && ! $payment) {
+            return null;
+        }
+        if ($payment && $payment->received_at >= $closingAt) {
+            return ['at' => (int) $payment->received_at, 'kind' => 'part', 'payment' => $payment];
+        }
+
+        return ['at' => $closingAt, 'kind' => 'all', 'payment' => null];
+    }
+
+    /**
+     * Takes back the last receive from a delegate, as if it had not happened: the bills it brought into the shop's
+     * sales are "not received yet" again, and the money is with him again. A part payment is removed. "Receive all"
+     * (or approving a closing) puts every closing it touched back as it was — one it wrote is removed — and opens
+     * again the part payments it settled. Then the right amount can be received.
+     *
+     * @return array{at: int, kind: string, bills: int, sold: array{usd: float, iqd: int}}
+     */
+    public function undoLastReceive(User $actor, string $delegateId): array
+    {
+        $this->need($actor, 'delegates.manage');
+        $delegate = $this->delegateOrFail($delegateId);
+        $last = $this->lastReceive($delegate->id) ?? throw new AppException('nothing_to_undo');
+        $at = $last['at'];
+
+        return DB::transaction(function () use ($actor, $delegate, $last, $at) {
+            $bills = Sale::where('user_id', $delegate->id)->where('channel', 'delegate')->where('counted_at', $at);
+            $undone = (clone $bills)->get(['total_iqd', 'currency', 'exchange_rate']);
+            (clone $bills)->update(['counted_at' => null]);
+
+            if ($last['kind'] === 'part') {
+                $last['payment']->delete();
+            } else {
+                DelegatePayment::where('user_id', $delegate->id)->where('settled_at', $at)->update(['settled_at' => null]);
+                // what each closing was before: kept in the log by "Receive all" (older receives did not keep it)
+                $log = DB::table('audit_logs')->where('action', 'delegate.cash_received')->where('entity_id', $delegate->id)
+                    ->where('occurred_at', $at)->value('meta');
+                $previous = $log ? (json_decode($log, true)['previous'] ?? []) : [];
+                foreach (DelegateClosing::where('user_id', $delegate->id)->where('status', 'approved')->where('reviewed_at', $at)->get() as $c) {
+                    if (isset($previous[$c->id])) {
+                        $p = $previous[$c->id];
+                        $c->update(['status' => $p['status'], 'reviewed_by' => $p['reviewedBy'], 'reviewed_at' => $p['reviewedAt'], 'review_note' => (string) $p['note']]);
+                    } elseif ((int) $c->occurred_at === $at) {
+                        $c->delete(); // written by that receive for a day he never closed
+                    } else {
+                        $c->update(['status' => 'submitted', 'reviewed_by' => null, 'reviewed_at' => null, 'review_note' => '']);
+                    }
+                }
+            }
+            $sold = self::inCurrency($undone);
+            $this->audit->log($actor, 'delegate.receive_undone', 'user', $delegate->id,
+                ['delegate' => $delegate->name, 'kind' => $last['kind'], 'receivedAt' => $at, 'bills' => $undone->count(), 'usd' => $sold['usd'], 'iqd' => $sold['iqd']]);
+
+            return ['at' => $at, 'kind' => $last['kind'], 'bills' => $undone->count(), 'sold' => $sold];
         });
     }
 

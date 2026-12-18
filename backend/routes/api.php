@@ -299,6 +299,7 @@ Route::middleware(['auth:sanctum', 'device'])->group(function () {
     Route::get('delegates/{id}/locations', [DelegateController::class, 'locations']);
     Route::post('delegates/{id}/receive-cash', [DelegateController::class, 'receiveCash']);
     Route::post('delegates/{id}/receive-part', [DelegateController::class, 'receivePart']);
+    Route::post('delegates/{id}/undo-receive', [DelegateController::class, 'undoReceive']);
     Route::get('visits', [DelegateController::class, 'visits']);
     Route::post('visits', [DelegateController::class, 'createVisit']);
     Route::get('delegate-closings', [DelegateController::class, 'closings']);

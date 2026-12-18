@@ -188,6 +188,46 @@ class DelegateTest extends ApiTestCase
         $this->assertSame(2, \App\Models\DelegatePayment::whereNotNull('settled_at')->count());
     }
 
+    public function test_the_last_receive_can_be_undone(): void
+    {
+        $this->shop();
+        $id = $this->delegate();
+        $v = $this->variantOf('Khamrah');
+        $now = (int) (microtime(true) * 1000);
+        $this->asDelegate($id);
+        $old = $this->delegateSale($id, $v, 1, $v->wholesale_iqd, ['createdAt' => $now - 86_400_000]); // yesterday: never closed
+        $new = $this->delegateSale($id, $v, 1, $v->wholesale_iqd);
+        $this->push([['entity' => 'sale', 'id' => $old['id'], 'data' => $old], ['entity' => 'sale', 'id' => $new['id'], 'data' => $new]]);
+        // today he sent his closing; yesterday he did not
+        $this->api('POST', 'delegate-closings', ['countedCashIQD' => $v->wholesale_iqd, 'expensesIQD' => 0])->assertCreated();
+
+        $this->asOwner();
+        $this->api('POST', "delegates/$id/undo-receive")->assertStatus(422)->assertJsonPath('error.code', 'nothing_to_undo');
+        $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 2);
+        $this->assertSame(2, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(2, \App\Models\DelegateClosing::where('user_id', $id)->where('status', 'approved')->count());
+
+        // a mistake: take it back — his bills are not received again, today's closing is waiting again, yesterday's is gone
+        $r = $this->api('POST', "delegates/$id/undo-receive")->assertOk()->json();
+        $this->assertSame(['all', 2], [$r['kind'], $r['bills']]);
+        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(['submitted'], \App\Models\DelegateClosing::where('user_id', $id)->pluck('status')->all());
+        $this->assertSame(2 * $v->wholesale_iqd, $this->api('GET', 'dashboard?period=today')->json('withDelegates.totalIQD'), 'the money is with him again');
+        $this->assertTrue(\App\Models\AuditLog::where('action', 'delegate.receive_undone')->exists());
+
+        // a part payment can be taken back too
+        $this->api('POST', "delegates/$id/receive-part", ['iqd' => $v->wholesale_iqd])->assertOk()->assertJsonPath('bills', 1);
+        $this->assertSame(1, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->api('POST', "delegates/$id/undo-receive")->assertOk()->assertJsonPath('kind', 'part');
+        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(0, \App\Models\DelegatePayment::count());
+        $this->api('POST', "delegates/$id/undo-receive")->assertStatus(422);
+
+        // only a manager may
+        $this->asDelegate($id);
+        $this->api('POST', "delegates/$id/undo-receive")->assertStatus(403);
+    }
+
     public function test_a_delegates_old_van_is_merged_into_the_shop_stock(): void
     {
         $this->shop();

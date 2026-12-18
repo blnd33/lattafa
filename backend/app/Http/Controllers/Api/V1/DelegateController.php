@@ -171,6 +171,12 @@ class DelegateController extends Controller
         return response()->json($this->delegates->receivePart($r->user(), $id, (int) ($d['iqd'] ?? 0), (float) ($d['usd'] ?? 0), $d['note'] ?? ''));
     }
 
+    /** Takes back the last receive from a delegate (a mistake): his bills are "not received yet" again. */
+    public function undoReceive(Request $r, string $id): JsonResponse
+    {
+        return response()->json($this->delegates->undoLastReceive($r->user(), $id));
+    }
+
     public function rejectClosing(Request $r, string $id): JsonResponse
     {
         $d = $r->validate(['note' => ['required', 'string', 'max:500']]);

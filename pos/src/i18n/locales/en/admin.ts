@@ -318,6 +318,10 @@ export const admin: Dict = {
   'rep.dl_receive_part': 'Receive this amount',
   'rep.dl_receive_amount': 'Receive {amount}',
   'rep.dl_part_ok': 'Received {paid}: {n} bills ({amount}) added to today\'s sales.',
+  'rep.dl_undo': 'Undo last receive',
+  'rep.dl_undo_title': 'Undo the receive of {when}?',
+  'rep.dl_undo_msg': 'The bills it added to the shop\'s sales go back to “not received yet”, and the money counts as still with {name}. Then you can receive the right amount.',
+  'rep.dl_undone_ok': 'Undone: {n} bills ({amount}) are not received yet again.',
   'rep.export_csv': 'Export CSV',
   'rep.print': 'Print',
 }
