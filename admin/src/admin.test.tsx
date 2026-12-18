@@ -90,6 +90,7 @@ function dashboard(period: Dashboard['period']): Dashboard {
     totals: { count: 12, revenueIQD: 1_250_000, refundsIQD: 0, netIQD: 1_250_000, unitsSold: 19, avgBasketIQD: 104_167, profitIQD: 410_000, creditIQD: 230_000, paidIQD: 1_020_000, collectedIQD: 75_000, receivedIQD: 1_095_000, creditProfitIQD: 80_000 },
     previous: { count: 8, revenueIQD: 1_000_000, netIQD: 1_000_000, profitIQD: 0, creditIQD: 115_000, paidIQD: 885_000, collectedIQD: 0, receivedIQD: 876_000 },
     channels: { store: { count: 9, revenueIQD: 950_000 }, delegate: { count: 3, revenueIQD: 300_000 } },
+    delegateSales: { count: 1, usd: 2460, iqd: 0 }, previousDelegateSales: { count: 0, usd: 0, iqd: 0 },
     series: period === 'today'
       ? { unit: 'hour', points: Array.from({ length: 15 }, (_, h) => ({ key: String(h), storeIQD: h === 10 ? 950_000 : 0, delegateIQD: h === 12 ? 300_000 : 0, count: 0 })) }
       : { unit: 'day', points: Array.from({ length: 7 }, (_, i) => ({ key: `2026-10-0${i + 3}`, storeIQD: 100_000 * i, delegateIQD: 20_000, count: 1 })) },
@@ -223,6 +224,9 @@ describe('Admin panel', () => {
     // delegates' sales are kept apart (in the Delegates section, in dollars): no shop/delegate split or leaderboard here
     expect(screen.queryByText('76%')).not.toBeInTheDocument()
     expect(screen.queryByText('Last seen just now')).not.toBeInTheDocument()
+    // …but their dollars are shown beside the shop's, never added in
+    expect(screen.getByText('$2,460.00')).toBeInTheDocument()
+    expect(screen.getByText("1 bills · in dollars, apart from the shop's")).toBeInTheDocument()
     expect(screen.getByText('Stock requests from delegates').closest('a')).toHaveAttribute('href', '#/delegates') // opens where it is dealt with
     expect(screen.getByText('Stock requests from delegates').closest('a')).toHaveTextContent('2')
     expect(screen.getByText('0 left · alert at 3')).toBeInTheDocument()

@@ -11,6 +11,8 @@ export const debts: Record<string, string> = {
   'ap.outstanding_new': '+{amount} new',
   'ap.profit_on_debt': '{amount} of it not paid yet',
   'ap.kpi_with_delegates': 'With delegates',
+  'ap.kpi_delegate_sales': 'Delegates\' sales',
+  'ap.delegate_sales_sub': '{n} bills · in dollars, apart from the shop\'s',
   'ap.wd_sub': 'not handed over yet',
   'ap.wd_all_in': 'Everything handed over',
   'ap.wd_mix': '{iqd} IQD + ${usd}',

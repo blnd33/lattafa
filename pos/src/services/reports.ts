@@ -18,6 +18,8 @@ export interface SalesReport {
   /** only when the actor holds reports.financial */
   costIQD: number | null
   profitIQD: number | null
+  /** the delegates' sales in the same days, in the currency they were made in — beside the shop's, never added in */
+  delegates?: { count: number; usd: number; iqd: number }
   byDay: { day: string; count: number; revenueIQD: number }[]
   byHour: { hour: number; count: number; revenueIQD: number }[]
   byCashier: { userId: string; name: string; count: number; revenueIQD: number }[]

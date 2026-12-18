@@ -11,6 +11,8 @@ export const debts: Record<string, string> = {
   'ap.outstanding_new': '+{amount} جديد',
   'ap.profit_on_debt': '{amount} منه لم يُدفع بعد',
   'ap.kpi_with_delegates': 'لدى المندوبين',
+  'ap.kpi_delegate_sales': 'مبيعات المندوبين',
+  'ap.delegate_sales_sub': '{n} فاتورة · بالدولار، منفصلة عن المتجر',
   'ap.wd_sub': 'لم يُسلَّم بعد',
   'ap.wd_all_in': 'تم تسليم كل شيء',
   'ap.wd_mix': '{iqd} دينار + ${usd}',

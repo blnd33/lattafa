@@ -114,9 +114,12 @@ class ReportsTest extends ApiTestCase
         $this->assertSame(0, collect($this->report('profit-loss')['rows'])->firstWhere('item', 'pl.sales')['amount']);
         $this->assertCount(2, $this->report('delegate-sales')['rows']);
         $this->assertSame(1, $this->row($this->report('slow-movers'), 'sku', $kh->sku)['sold'], 'one stock: their sales still move it');
-        // receiving his money brings them into the shop's sales, today
+        // they are shown beside the shop's, in dollars, on the day he sold them
+        $this->assertSame(2, $this->report('sales-by-day')['totals']['delegateBills']);
+        $this->assertGreaterThan(0, $this->report('sales-by-day')['totals']['delegateUSD']);
+        // receiving his money marks them paid; the shop's figures do not move
         $this->api('POST', "delegates/$ahmed/receive-cash")->assertOk()->assertJsonPath('bills', 2);
-        $this->assertSame(2, $this->report('sales-by-day')['totals']['bills']);
+        $this->assertSame([0, 2], [$this->report('sales-by-day')['totals']['bills'], $this->report('sales-by-day')['totals']['delegateBills']]);
         $this->assertCount(2, $this->report('delegate-sales')['rows'], 'and they stay in his own report');
         $this->assertSame(1, AuditLog::where('action', 'delegate.commission')->count());
         $this->api('PUT', "delegates/$ahmed/commission", ['pct' => 120])->assertStatus(422);

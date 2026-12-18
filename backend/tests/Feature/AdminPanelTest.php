@@ -117,11 +117,12 @@ class AdminPanelTest extends ApiTestCase
         $this->assertSame($khamrah->retail_iqd, $after['refundsIQD']);
         $this->assertSame($revenue - $khamrah->retail_iqd - $khamrah->cost_iqd, $after['profitIQD']);
 
-        // the delegate's money is received: his bill joins today's sales and profit
+        // the delegate's bill is beside the shop's, never added in — and receiving his money does not move it in
+        $this->assertSame(1, $this->api('GET', 'dashboard?period=today')->json('delegateSales.count'));
         $this->api('POST', "delegates/$ahmed/receive-cash")->assertOk()->assertJsonPath('bills', 1);
-        $got = $this->api('GET', 'dashboard?period=today')->json('totals');
-        $this->assertSame([2, $after['revenueIQD'] + $khamrah->wholesale_iqd], [$got['count'], $got['revenueIQD']]);
-        $this->assertSame($after['profitIQD'] + $khamrah->wholesale_iqd - $khamrah->cost_iqd, $got['profitIQD']);
+        $got = $this->api('GET', 'dashboard?period=today')->json();
+        $this->assertSame([1, $after['revenueIQD'], $after['profitIQD']], [$got['totals']['count'], $got['totals']['revenueIQD'], $got['totals']['profitIQD']]);
+        $this->assertSame(1, $got['delegateSales']['count']);
     }
 
     public function test_a_flagged_sale_is_checked_once_and_leaves_the_list(): void

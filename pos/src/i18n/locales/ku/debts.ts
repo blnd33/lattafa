@@ -11,6 +11,8 @@ export const debts: Record<string, string> = {
   'ap.outstanding_new': '+{amount} نوێ',
   'ap.profit_on_debt': '{amount} لێی هێشتا نەدراوە',
   'ap.kpi_with_delegates': 'لای نوێنەرەکان',
+  'ap.kpi_delegate_sales': 'فرۆشتنی نوێنەران',
+  'ap.delegate_sales_sub': '{n} پسوولە · بە دۆلار، جیا لە دوکان',
   'ap.wd_sub': 'هێشتا ڕادەست نەکراوە',
   'ap.wd_all_in': 'هەمووی ڕادەست کراوە',
   'ap.wd_mix': '{iqd} دینار + ${usd}',

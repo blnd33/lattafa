@@ -20,6 +20,7 @@ import { change, greeting, longDate, plural } from '../lib'
 import { Money } from '../money'
 import { getDashboard, receiveCash, type Dashboard, type Period, type WithDelegates } from './api'
 import { SalesChart } from './charts'
+import { money } from '@/features/reports/DelegatesReport'
 
 const FALLBACK_ART = { c1: '#E9CD8A', c2: '#B8892F', shape: 'rect' } as const
 
@@ -76,6 +77,11 @@ function Body({ d }: { d: Dashboard }) {
           sub={[t('ap.sold_not_paid', { sold: fmt(d.totals.revenueIQD), due: fmt(d.totals.creditIQD) }),
             d.totals.collectedIQD > 0 ? t('ap.received_debts', { amount: fmt(d.totals.collectedIQD) }) : null,
             d.totals.refundsIQD > 0 ? t('ap.refunded', { amount: fmt(d.totals.refundsIQD) }) : null].filter(Boolean).join(' · ')} />
+        {d.delegateSales && (
+          <Kpi label={t('ap.kpi_delegate_sales')} value={<span className="num">{money(d.delegateSales)}</span>} to="/delegates"
+            delta={d.previousDelegateSales ? change(d.delegateSales.usd, d.previousDelegateSales.usd) : undefined} vs={vs}
+            sub={t('ap.delegate_sales_sub', { n: d.delegateSales.count })} />
+        )}
         {d.debts ? (
           <Kpi label={t('ap.kpi_outstanding')} value={<Amt n={d.debts.totalIQD} className={d.debts.totalIQD > 0 ? 'text-danger' : undefined} />} to="/debts"
             sub={[t('ap.outstanding_new', { amount: fmt(d.totals.creditIQD) }), t('ap.debt_collected', { amount: fmt(d.totals.collectedIQD) })].join(' · ')} />

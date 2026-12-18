@@ -98,7 +98,7 @@ class DelegateTest extends ApiTestCase
         $this->assertSame([11, 0], [$this->stockOf($v), $this->vanOf($v, $id)]);
     }
 
-    public function test_a_delegates_dollar_sales_count_in_the_shop_once_his_money_is_received(): void
+    public function test_a_delegates_dollar_sales_stay_beside_the_shops_and_receiving_marks_them_paid(): void
     {
         $this->shop();
         $id = $this->delegate();
@@ -114,7 +114,7 @@ class DelegateTest extends ApiTestCase
         $this->push([['entity' => 'sale', 'id' => $cash['id'], 'data' => $cash], ['entity' => 'sale', 'id' => $debt['id'], 'data' => $debt]]);
         $this->assertSame(11, $this->stockOf($v), 'one stock: the shop\'s count went down');
 
-        // in dollars, kept apart: not received, so not the shop's sales yet
+        // in dollars, kept apart: never in the shop's sales, shown beside them on the day he sold them
         $this->asOwner();
         $sum = $this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->assertOk()->json();
         $row = collect($sum['delegates'])->firstWhere('id', $id);
@@ -123,14 +123,20 @@ class DelegateTest extends ApiTestCase
         $this->assertEquals(['bills' => 2, 'usd' => 73.5, 'iqd' => 0], $row['waiting']);
         $this->assertEquals(['bills' => 0, 'usd' => 0, 'iqd' => 0], $row['received']);
         $this->assertEquals([0, 49], [$row['cashIQD'], $row['cashUSD']]);
-        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+        $shop = $this->api('GET', 'reports/sales')->json('report');
+        $this->assertSame(0, $shop['count']);
+        $this->assertEquals(['count' => 2, 'usd' => 73.5, 'iqd' => 0], $shop['delegates']);
+        $byDay = $this->api('GET', "reports/table/sales-by-day?from={$day[0]}&to={$day[1]}")->json();
+        $this->assertEquals([0, 2, 73.5], [$byDay['totals']['bills'], $byDay['totals']['delegateBills'], $byDay['totals']['delegateUSD']]);
+        $this->assertEquals(['count' => 2, 'usd' => 73.5, 'iqd' => 0], $this->api('GET', 'dashboard?period=today')->json('delegateSales'));
 
-        // the money is received: both bills join today's shop sales (the whole bill, the debt part too)
+        // the money is received: both bills are marked as paid (the debt part too); the shop's figures do not move
         $r = $this->api('POST', "delegates/$id/receive-cash")->assertOk()->json();
         $this->assertSame(2, $r['bills']);
         $this->assertEquals(['usd' => 73.5, 'iqd' => 0], $r['sold']);
         $shop = $this->api('GET', 'reports/sales')->json('report');
-        $this->assertSame([2, 71540 + 35770], [$shop['count'], $shop['revenueIQD']]);
+        $this->assertSame(0, $shop['count']);
+        $this->assertEquals(['count' => 2, 'usd' => 73.5, 'iqd' => 0], $shop['delegates']);
         $row = collect($this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->json('delegates'))->firstWhere('id', $id);
         $this->assertEquals(['bills' => 2, 'usd' => 73.5, 'iqd' => 0], $row['received']);
         $this->assertEquals(['bills' => 0, 'usd' => 0, 'iqd' => 0], $row['waiting']);
@@ -167,7 +173,7 @@ class DelegateTest extends ApiTestCase
         $this->assertNotNull(Sale::find($a['id'])->counted_at);
         $this->assertNotNull(Sale::find($b['id'])->counted_at);
         $this->assertNull(Sale::find($c['id'])->counted_at);
-        $this->assertSame([2, 71540 + 35770], [$this->api('GET', 'reports/sales')->json('report.count'), $this->api('GET', 'reports/sales')->json('report.revenueIQD')]);
+        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'), 'paid, and still not the shop\'s sales');
 
         $row = collect($this->api('GET', "delegates-summary?from={$day[0]}&to={$day[1]}")->json('delegates'))->firstWhere('id', $id);
         $this->assertEquals(['bills' => 1, 'usd' => 40, 'iqd' => 0], $row['waiting']);
@@ -203,23 +209,24 @@ class DelegateTest extends ApiTestCase
 
         $this->asOwner();
         $this->api('POST', "delegates/$id/undo-receive")->assertStatus(422)->assertJsonPath('error.code', 'nothing_to_undo');
+        $waiting = fn () => collect($this->api('GET', 'delegates-summary?from=0&to='.($now + 86_400_000))->json('delegates'))->firstWhere('id', $id)['waiting']['bills'];
         $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 2);
-        $this->assertSame(2, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(0, $waiting());
         $this->assertSame(2, \App\Models\DelegateClosing::where('user_id', $id)->where('status', 'approved')->count());
 
         // a mistake: take it back — his bills are not received again, today's closing is waiting again, yesterday's is gone
         $r = $this->api('POST', "delegates/$id/undo-receive")->assertOk()->json();
         $this->assertSame(['all', 2], [$r['kind'], $r['bills']]);
-        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(2, $waiting());
         $this->assertSame(['submitted'], \App\Models\DelegateClosing::where('user_id', $id)->pluck('status')->all());
         $this->assertSame(2 * $v->wholesale_iqd, $this->api('GET', 'dashboard?period=today')->json('withDelegates.totalIQD'), 'the money is with him again');
         $this->assertTrue(\App\Models\AuditLog::where('action', 'delegate.receive_undone')->exists());
 
         // a part payment can be taken back too
         $this->api('POST', "delegates/$id/receive-part", ['iqd' => $v->wholesale_iqd])->assertOk()->assertJsonPath('bills', 1);
-        $this->assertSame(1, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(1, $waiting());
         $this->api('POST', "delegates/$id/undo-receive")->assertOk()->assertJsonPath('kind', 'part');
-        $this->assertSame(0, $this->api('GET', 'reports/sales')->json('report.count'));
+        $this->assertSame(2, $waiting());
         $this->assertSame(0, \App\Models\DelegatePayment::count());
         $this->api('POST', "delegates/$id/undo-receive")->assertStatus(422);
 

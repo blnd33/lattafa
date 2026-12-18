@@ -179,13 +179,12 @@ class ReportCenter
     }
 
     /**
-     * The bills that count in the shop's own sales, by when they count (`counted_at`): a shop bill when it is sold, a
-     * delegate's on the day the shop received his money for it. Until then a delegate's bill is only in the delegate
-     * reports and the Delegates section, in dollars (the owner's decision, 1 December).
+     * The shop's own bills, on the day they were sold. Delegates' sales are never added into the shop's figures: they
+     * are shown beside them, in dollars, on the day the delegate sold them (the owner's decision, 18 December).
      */
     private function sales(int $from, int $to)
     {
-        return DB::table('sales')->where('sales.status', '!=', 'voided')->whereNotNull('sales.counted_at')->whereBetween('sales.counted_at', [$from, $to]);
+        return $this->allSales($from, $to)->where('sales.channel', '!=', 'delegate');
     }
 
     /** A delegate's bills only. */
@@ -219,10 +218,10 @@ class ReportCenter
             });
     }
 
-    /** Money handed back in the window on bills that count in the shop's sales (store credit stays in the shop), per sale. */
+    /** Money handed back in the window on the shop's own bills (store credit stays in the shop), per sale. */
     private function refunds(int $from, int $to): Collection
     {
-        return DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
+        return DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
             ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')
             ->get(['returns.sale_id', 'returns.refund_iqd', 'returns.occurred_at']);
     }
@@ -232,7 +231,7 @@ class ReportCenter
     {
         return DB::table('return_items')->join('returns', 'returns.id', '=', 'return_items.return_id')
             ->join('sale_items', fn ($j) => $j->on('sale_items.sale_id', '=', 'returns.sale_id')->on('sale_items.position', '=', 'return_items.sale_item_index'))
-            ->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
+            ->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
             ->whereBetween('returns.occurred_at', [$from, $to])
             ->get(['returns.occurred_at', 'sale_items.is_gift', DB::raw('sale_items.unit_cost_iqd * return_items.qty as cost')]);
     }
@@ -242,23 +241,23 @@ class ReportCenter
     private function salesByDay(int $from, int $to): array
     {
         $days = [];
-        $blank = fn (string $d) => ['day' => $d, 'bills' => 0, 'units' => 0, 'revenue' => 0, 'discounts' => 0, 'refunds' => 0, 'net' => 0, 'cost' => 0, 'profit' => 0, 'margin' => null];
+        $blank = fn (string $d) => ['day' => $d, 'bills' => 0, 'units' => 0, 'revenue' => 0, 'discounts' => 0, 'refunds' => 0, 'net' => 0, 'cost' => 0, 'profit' => 0, 'margin' => null,
+            'delegateBills' => 0, 'delegateUSD' => 0.0];
         if ($to - $from <= 400 * self::DAY_MS) {
             for ($t = $from; $t <= $to; $t += self::DAY_MS) {
                 $days[self::day($t)] = $blank(self::day($t));
             }
             $days[self::day($to)] ??= $blank(self::day($to));
         }
-        // by the day a bill counts: a delegate's on the day his money was received
-        foreach ($this->sales($from, $to)->get(['counted_at', 'total_iqd', 'item_discount_iqd', 'order_discount_iqd', 'points_redeemed_iqd']) as $s) {
-            $d = self::day((int) $s->counted_at);
+        foreach ($this->sales($from, $to)->get(['sold_at', 'total_iqd', 'item_discount_iqd', 'order_discount_iqd', 'points_redeemed_iqd']) as $s) {
+            $d = self::day((int) $s->sold_at);
             $days[$d] ??= $blank($d);
             $days[$d]['bills']++;
             $days[$d]['revenue'] += (int) $s->total_iqd;
             $days[$d]['discounts'] += (int) $s->item_discount_iqd + (int) $s->order_discount_iqd + (int) $s->points_redeemed_iqd;
         }
         foreach ($this->items($from, $to) as $i) {
-            $d = self::day((int) $i->counted_at);
+            $d = self::day((int) $i->sold_at);
             $days[$d]['units'] += $i->is_gift ? 0 : (int) $i->qty;
             $days[$d]['cost'] += (int) $i->unit_cost_iqd * (int) $i->qty;
         }
@@ -272,21 +271,30 @@ class ReportCenter
             $days[$d] ??= $blank($d);
             $days[$d]['cost'] -= (int) $r->cost;
         }
+        // the delegates' sales beside the shop's, in dollars, on the day they sold them — never added into the shop's
+        foreach ($this->delegateBills($from, $to)->get(['sold_at', 'total_iqd', 'exchange_rate']) as $s) {
+            $d = self::day((int) $s->sold_at);
+            $days[$d] ??= $blank($d);
+            $days[$d]['delegateBills']++;
+            $days[$d]['delegateUSD'] += (int) $s->exchange_rate > 0 ? (int) $s->total_iqd / (int) $s->exchange_rate : 0;
+        }
         ksort($days);
         $tot = $blank('');
         foreach ($days as &$row) {
             $row['net'] = $row['revenue'] - $row['refunds'];
             $row['profit'] = $row['net'] - $row['cost'];
             $row['margin'] = self::pct($row['profit'], $row['net']);
-            foreach (['bills', 'units', 'revenue', 'discounts', 'refunds', 'net', 'cost', 'profit'] as $k) {
+            $row['delegateUSD'] = round($row['delegateUSD'], 2);
+            foreach (['bills', 'units', 'revenue', 'discounts', 'refunds', 'net', 'cost', 'profit', 'delegateBills', 'delegateUSD'] as $k) {
                 $tot[$k] += $row[$k];
             }
         }
         unset($row);
+        $tot['delegateUSD'] = round($tot['delegateUSD'], 2);
         $tot['margin'] = self::pct($tot['profit'], $tot['net']);
         unset($tot['day']);
         $columns = $this->cols([['day', 'day'], ['bills', 'int'], ['units', 'int'], ['revenue', 'iqd'], ['discounts', 'iqd'], ['refunds', 'iqd'], ['net', 'iqd'],
-            ['cost', 'iqd', true], ['profit', 'iqd', true], ['margin', 'pct', true]]);
+            ['cost', 'iqd', true], ['profit', 'iqd', true], ['margin', 'pct', true], ['delegateBills', 'int'], ['delegateUSD', 'usd']]);
 
         return $this->table($columns, array_values($days), $tot);
     }

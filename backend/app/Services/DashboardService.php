@@ -46,6 +46,9 @@ class DashboardService
             'totals' => $totals,
             'previous' => array_intersect_key($previous, array_flip(['count', 'revenueIQD', 'netIQD', 'profitIQD', 'creditIQD', 'paidIQD', 'collectedIQD', 'receivedIQD'])),
             'channels' => $totals['channels'],
+            // the delegates' sales beside the shop's, in dollars — never added into the shop's totals
+            'delegateSales' => $this->delegateSales($from, $now),
+            'previousDelegateSales' => $this->delegateSales($from - $shift, $now - $shift),
             'series' => $this->series($from, $now, $period === 'today' ? 'hour' : 'day'),
             'topProducts' => $this->topProducts($from, $now),
             'lowStock' => $actor->can('inventory.view') ? $this->lowStock() : null,
@@ -69,12 +72,21 @@ class DashboardService
     }
 
     /**
-     * The bills that count in the shop's sales in the window, by when they count: a shop bill when sold, a delegate's
-     * on the day his money was received (until then it is only in the Delegates section, in dollars).
+     * The shop's own sales in the window, on the day they were sold. Delegates' sales are never added in: they are
+     * shown beside them, in dollars (`delegateSales`), on the day the delegate sold them.
      */
     private function sales(int $from, int $to): Builder
     {
-        return DB::table('sales')->where('sales.status', '!=', 'voided')->whereNotNull('sales.counted_at')->whereBetween('sales.counted_at', [$from, $to]);
+        return DB::table('sales')->where('sales.status', '!=', 'voided')->where('sales.channel', '!=', 'delegate')->whereBetween('sales.sold_at', [$from, $to]);
+    }
+
+    /** The delegates' sales in the window, in the currency each was made in (dollars, as a rule). */
+    private function delegateSales(int $from, int $to): array
+    {
+        $bills = DB::table('sales')->where('status', '!=', 'voided')->where('channel', 'delegate')->whereBetween('sold_at', [$from, $to])
+            ->get(['total_iqd', 'currency', 'exchange_rate']);
+
+        return ['count' => $bills->count()] + DelegateService::inCurrency($bills);
     }
 
     /** @return array<string, mixed> */
@@ -91,7 +103,7 @@ class DashboardService
         $count = $channels['store']['count'] + $channels['delegate']['count'];
         $revenue = $channels['store']['revenueIQD'] + $channels['delegate']['revenueIQD'];
         // money handed back (store credit stays in the shop, as in the sales report)
-        $refunds = (int) DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
+        $refunds = (int) DB::table('returns')->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
             ->whereBetween('returns.occurred_at', [$from, $to])->where('returns.refund_method', '!=', 'store_credit')->sum('returns.refund_iqd');
         $items = $this->sales($from, $to)->join('sale_items', 'sale_items.sale_id', '=', 'sales.id')
             // bottles sold leave out gifts; the cost counts every bottle that went out, gifts included
@@ -106,7 +118,7 @@ class DashboardService
             $returnedCost = (int) DB::table('return_items')
                 ->join('returns', 'returns.id', '=', 'return_items.return_id')
                 ->join('sale_items', fn ($j) => $j->on('sale_items.sale_id', '=', 'returns.sale_id')->on('sale_items.position', '=', 'return_items.sale_item_index'))
-                ->join('sales', 'sales.id', '=', 'returns.sale_id')->whereNotNull('sales.counted_at')
+                ->join('sales', 'sales.id', '=', 'returns.sale_id')->where('sales.channel', '!=', 'delegate')
                 ->whereBetween('returns.occurred_at', [$from, $to])
                 ->selectRaw('coalesce(sum(sale_items.unit_cost_iqd * return_items.qty), 0) as c')->value('c');
             $profit = $net - ((int) $items->cost - $returnedCost);
@@ -148,12 +160,11 @@ class DashboardService
             $buckets[$key($t)] = ['key' => $key($t), 'storeIQD' => 0, 'delegateIQD' => 0, 'count' => 0];
         }
         $buckets[$key($to)] ??= ['key' => $key($to), 'storeIQD' => 0, 'delegateIQD' => 0, 'count' => 0];
-        foreach ($this->sales($from, $to)->select('counted_at', 'channel', 'total_iqd')->orderBy('counted_at')->cursor() as $s) {
-            $k = $key((int) $s->counted_at);
+        foreach ($this->sales($from, $to)->select('sold_at', 'channel', 'total_iqd')->orderBy('sold_at')->cursor() as $s) {
+            $k = $key((int) $s->sold_at);
             if (! isset($buckets[$k])) {
                 continue;
             }
-            // a delegate's bill counts in the shop's takings once his money is received
             $buckets[$k]['storeIQD'] += (int) $s->total_iqd;
             $buckets[$k]['count']++;
         }

@@ -65,18 +65,16 @@ class MoneyInTest extends ApiTestCase
         $this->push([$this->sale($id, $kh, 40000), $this->sale($id, $kh, 36000, $noor->id), $col]);
 
         $this->asOwner();
-        // his bills are not the shop's sales until his money is received; the debt he collected is money in already
-        $before = $this->dashboard()['totals'];
-        $this->assertSame([0, 0, 20000, 20000], [$before['revenueIQD'], $before['creditIQD'], $before['collectedIQD'], $before['receivedIQD']]);
-        $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 2);
-
+        // his bills are never the shop's sales: they are beside them; the debt he collected is money in
         $d = $this->dashboard();
         $t = $d['totals'];
-        // sold 76,000, of which 36,000 on the shop's account; 20,000 of old debt came back: 60,000 came in
-        $this->assertSame([76000, 36000, 20000, 60000], [$t['revenueIQD'], $t['creditIQD'], $t['collectedIQD'], $t['receivedIQD']]);
+        $this->assertSame([0, 0, 20000, 20000], [$t['revenueIQD'], $t['creditIQD'], $t['collectedIQD'], $t['receivedIQD']]);
+        $this->assertEquals(['count' => 2, 'usd' => 0, 'iqd' => 76000], $d['delegateSales']);
         $this->assertSame($owedBefore + 36000 - 20000, $d['debts']['totalIQD'], 'everything owed right now, not only today');
-        $this->assertSame(36000 - $kh->cost_iqd, $t['creditProfitIQD'], 'the profit on the bill left on debt');
         $this->assertSame(0, $d['previous']['receivedIQD']);
+        // receiving his money does not move them into the shop's figures
+        $this->api('POST', "delegates/$id/receive-cash")->assertOk()->assertJsonPath('bills', 2);
+        $this->assertSame(0, $this->dashboard()['totals']['revenueIQD']);
     }
 
     public function test_cash_stays_with_the_delegate_until_the_shop_receives_it(): void

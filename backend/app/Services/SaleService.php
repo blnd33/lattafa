@@ -287,7 +287,7 @@ class SaleService
             'paid_iqd' => $paid, 'change_iqd' => $d['change'], 'due_iqd' => $d['due'], 'points_earned' => $d['points_earned'], 'points_redeemed' => $d['points_redeemed'],
             'exchange_rate' => $d['rate'], 'note' => $d['note'], 'approved_by' => $d['approved_by'], 'device_id' => $d['device_id'],
             'flags' => $flags, 'needs_review' => count($flags) > 0, 'sold_at' => $d['sold_at'],
-            // a shop bill counts in the shop's sales when it is sold; a delegate's only once his money is received
+            // paid for: a shop bill when sold; a delegate's once the shop receives his money (Reports → Delegates)
             'counted_at' => ($d['channel'] ?? 'store') === 'delegate' ? null : $d['sold_at'],
             'currency' => $d['currency'] ?? 'IQD', 'lat' => $d['lat'] ?? null, 'lng' => $d['lng'] ?? null, 'accuracy_m' => $d['accuracy_m'] ?? null,
         ]);

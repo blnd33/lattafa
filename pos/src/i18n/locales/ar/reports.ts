@@ -160,4 +160,6 @@ export const reports: Record<string, string> = {
   'rc.debt': 'أُضيف إلى الدين',
   'rc.number': 'رقم الفاتورة',
   'rc.usd_received': 'الدولارات المستلمة',
+  'rc.delegateBills': 'فواتير المندوبين',
+  'rc.delegateUSD': 'المندوبون ($)',
 }

@@ -226,22 +226,14 @@ tests/                       Feature (HTTP) + Unit (pricing, permissions)
   shop's dollar list. A sale made with less stock than the phone last saw is still recorded (it happened out there) and
   flagged for a manager. Stock requests from the phone are closed by a manager (`POST /stock-requests/{id}/fulfil`);
   nothing moves in the stock when they are.
-* **Delegates' sales are kept apart from the shop's until their money is received.** Each bill has `counted_at`: a
-  shop bill counts when it is sold; a delegate's only once the shop receives his money (**Receive money** on POS →
-  Reports → Delegates, the dashboard's "Cash with delegates", or approving his daily closing), and then on *that* day —
-  the whole bill, profit included. **Receive part** takes what he hands over (dollars and/or dinars): his oldest bills
-  not received yet join the shop's sales as far as that money covers their cash, and the rest is kept as credit for his
-  next bills (`delegate_payments`); "Receive all" settles it. The shop's dashboard, reports and the till's summary go by
-  `counted_at`. Until then
-  a delegate's sales are in **POS → Reports → Delegates** (sold, received, not received yet, cash he holds — in
-  dollars), **Delegates**, **Reports → Delegate sales / Delegate commission** and **Sales → Delegates**. Stock reports
-  (slow sellers) count them straight away, because the stock is shared.
-* **Dollars or dinars:** each bill is shown and paid in USD (the default) or IQD at the shop's rate (Settings → currency).
-  On a dollar bill each bottle is its price converted and rounded to 50 cents (36,000 IQD at 1,460 = $24.50), and the
-  bill to 50 cents after a discount. Debts always stay in IQD. Debt payments can be taken in dollars too; the dollar
-  notes handed over are kept with the payment.
-* The owner sees every delegate sale under **Delegates → Sales** (by day: shop, place, what, $ amount, map link) and in
-  **Reports → Delegate sales** (any period, Excel / PDF, with a Google Maps link per sale).
+* **Delegates' sales are shown beside the shop's, never added in** (the owner's decision, 18 December). The shop's
+  dashboard, reports (sales by day/product/brand/category/seller, profit & loss) and the till's summary count only the
+  shop's own bills, in IQD, on the day sold. The delegates' sales are shown next to them, in dollars, **on the day the
+  delegate sold them**: the dashboard's "Delegates' sales" tile, "Delegates" on POS → Reports, and the "Delegate bills /
+  Delegates ($)" columns of Sales by day. **Receiving** a delegate's money (POS → Reports → Delegates: Receive all, or
+  Receive part in dollars and/or dinars — his oldest bills that it covers, the rest kept as credit) only marks his bills
+  as paid (`counted_at`) and clears the cash he holds; it never moves sales between days. **Undo last receive** takes
+  the last one back. Stock reports (slow sellers) count delegates' sales, because the stock is shared.
 * Collections, GPS check-ins (`visits`) and new customers are recorded offline and synced.
 * **Live location:** while a delegate is signed in and the app is open, the phone sends its position (every few minutes
   or after moving ~50 m; kept on the phone when there is no signal). The owner sees "last seen" on POS → Delegates and a

@@ -31,6 +31,9 @@ export interface Dashboard {
   /** the same stretch of time just before, up to the same moment */
   previous: { count: number; revenueIQD: number; netIQD: number; profitIQD: number | null; creditIQD: number; paidIQD: number; collectedIQD: number; receivedIQD?: number }
   channels: { store: ChannelTotals; delegate: ChannelTotals }
+  /** the delegates' sales in the window, in the currency they were made in — beside the shop's, never added in */
+  delegateSales?: { count: number; usd: number; iqd: number }
+  previousDelegateSales?: { count: number; usd: number; iqd: number }
   series: { unit: 'hour' | 'day'; points: { key: string; storeIQD: number; delegateIQD: number; count: number }[] }
   topProducts: { productId: string; name: Record<Lang, string>; brand: string; image: string | null; art: Product['art'] | null; units: number; revenueIQD: number }[]
   /** null = no permission to see it */

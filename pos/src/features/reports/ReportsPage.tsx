@@ -15,7 +15,7 @@ import { listSales } from '@/services/sales'
 import { useUsers } from '@/hooks/queries'
 import { useCan } from '@/hooks/useAuth'
 import { isServer } from '@/services/mode'
-import { DelegatesReport } from './DelegatesReport'
+import { DelegatesReport, money } from './DelegatesReport'
 
 type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom'
 const DAY = 86_400_000
@@ -74,6 +74,9 @@ export function ReportsPage() {
             <Stat label={t('rep.sales_count')} value={<span className="num">{r.count}</span>} sub={`${t('rep.avg_basket')}: ${fmt(r.avgBasketIQD)}`} />
             <Stat label={t('rep.units')} value={<span className="num">{r.unitsSold}</span>} />
             <Stat label={t('rep.discounts')} value={<Amt n={r.discountIQD} />} sub={`${t('rep.refunds')}: ${fmt(r.refundsIQD)}`} />
+            {r.delegates && r.delegates.count > 0 && (
+              <Stat label={t('rep.delegates')} value={<span className="num">{money(r.delegates)}</span>} sub={t('rep.delegates_sub', { n: r.delegates.count })} />
+            )}
             {r.profitIQD !== null && <Stat tone="ok" label={t('rep.profit')} value={<Amt n={r.profitIQD} />} sub={`${t('rep.cost')}: ${fmt(r.costIQD ?? 0)}`} />}
           </div>
 

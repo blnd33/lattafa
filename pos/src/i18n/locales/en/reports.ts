@@ -160,4 +160,6 @@ export const reports: Record<string, string> = {
   'rc.debt': 'Added to debt',
   'rc.number': 'Receipt',
   'rc.usd_received': 'Dollars received',
+  'rc.delegateBills': 'Delegate bills',
+  'rc.delegateUSD': 'Delegates ($)',
 }

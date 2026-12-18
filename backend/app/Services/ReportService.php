@@ -22,8 +22,10 @@ class ReportService
             throw AppException::forbidden('reports.view');
         }
         $financial = $actor->can('reports.financial');
-        // the bills that count in the shop's sales, by when they count: a delegate's on the day his money was received
-        $sales = Sale::with('items')->where('status', '!=', 'voided')->whereNotNull('counted_at')->whereBetween('counted_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
+        // the shop's own sales, on the day sold: delegates' are shown beside them (`delegates`), in dollars, never added in
+        $sales = Sale::with('items')->where('status', '!=', 'voided')->where('channel', '!=', 'delegate')->whereBetween('sold_at', [$from, $to])->when($userId, fn ($q) => $q->where('user_id', $userId))->get();
+        $delegate = Sale::where('status', '!=', 'voided')->where('channel', 'delegate')->whereBetween('sold_at', [$from, $to])
+            ->when($userId, fn ($q) => $q->where('user_id', $userId))->get(['total_iqd', 'currency', 'exchange_rate']);
         $ids = $sales->pluck('id')->all();
         $returns = SaleReturn::with('items')->whereBetween('occurred_at', [$from, $to])->whereIn('sale_id', $ids)->get();
         $byId = $sales->keyBy('id');
@@ -33,7 +35,7 @@ class ReportService
         foreach ($sales as $s) {
             $revenue += $s->total_iqd;
             $discount += $s->item_discount_iqd + $s->order_discount_iqd + $s->points_redeemed_iqd;
-            $d = Time::at($s->counted_at);
+            $d = Time::at($s->sold_at);
             $dk = $d->format('Y-m-d');
             $days[$dk] = ['day' => $dk, 'count' => ($days[$dk]['count'] ?? 0) + 1, 'revenueIQD' => ($days[$dk]['revenueIQD'] ?? 0) + $s->total_iqd];
             $hr = (int) $d->format('G');
@@ -71,6 +73,8 @@ class ReportService
             'byMethod' => array_values(collect($methods)->map(fn ($v, $k) => ['method' => $k, 'amountIQD' => $v])->sortByDesc('amountIQD')->all()),
             'topProducts' => array_slice($sortDesc($products, 'revenueIQD'), 0, 10),
             'byBrand' => $sortDesc($brands, 'revenueIQD'),
+            // the delegates' sales in the same days, beside the shop's and never added in: dollars, as a rule
+            'delegates' => ['count' => $delegate->count()] + DelegateService::inCurrency($delegate),
         ];
     }
 

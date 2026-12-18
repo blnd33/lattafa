@@ -118,8 +118,8 @@ class DelegateService
 
     /**
      * Every delegate over a stretch of days, in dollars (the POS's Reports → Delegates): what each sold (by the day he
-     * sold it), what the shop received of his bills in the stretch (those count in the shop's sales, on the day they
-     * were received), and what is still waiting — bills not received yet and the cash he holds right now.
+     * sold it), what the shop received of his bills in the stretch (marked as paid: `counted_at`, the day the money came
+     * in), and what is still waiting — bills not received yet and the cash he holds right now.
      *
      * @return array{delegates: array<int, array<string, mixed>>, totals: array<string, mixed>}
      */
@@ -659,7 +659,7 @@ class DelegateService
         }
         $bills = (clone $uncounted)->get(['total_iqd', 'currency', 'exchange_rate']);
         DB::transaction(function () use ($actor, $delegate, $held, $now, $note, $uncounted, $bills) {
-            // his bills join the shop's sales today, the day the money was received
+            // his bills are paid for now (`counted_at`); they stay in the delegates' figures, on the day he sold them
             (clone $uncounted)->update(['counted_at' => $now]);
             // and every part payment before this is settled: everything is in now
             DelegatePayment::open([$delegate->id])->update(['settled_at' => $now]);
@@ -691,13 +691,13 @@ class DelegateService
         });
 
         return ['days' => array_map('strval', array_keys($held['days'])), 'cashIQD' => $held['cashIQD'], 'cashUSD' => $held['cashUSD'],
-            // the bills that now count in the shop's sales, in the currency they were made in
+            // the bills now marked as paid, in the currency they were made in
             'bills' => $bills->count(), 'sold' => self::inCurrency($bills)];
     }
 
     /**
      * Part of a delegate's money, handed over before the rest: dollars, dinars or both. His oldest bills not received
-     * yet join the shop's sales today, in order, as far as this money — plus any credit left from earlier part
+     * yet are marked as paid, in order, as far as this money — plus any credit left from earlier part
      * payments — covers the cash taken on them (a bill left wholly on debt takes no cash, so it joins when its turn
      * comes). What is left over stays as credit for his next bills. A later "Receive all" settles it all.
      *
@@ -838,7 +838,7 @@ class DelegateService
         $now = Time::nowMs();
         $c->update(['status' => $approve ? 'approved' : 'rejected', 'reviewed_by' => $actor->id, 'reviewed_at' => $now, 'review_note' => trim($note)]);
         if ($approve) {
-            // that day's bills are handed over: they join the shop's sales now
+            // that day's bills are handed over: marked as paid now
             $day = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $c->day, config('app.timezone'))->startOfDay()->getTimestampMs();
             Sale::where('user_id', $c->user_id)->where('channel', 'delegate')->where('status', '!=', 'voided')->whereNull('counted_at')
                 ->whereBetween('sold_at', [$day, min($now, $day + 86_400_000 - 1)])->update(['counted_at' => $now]);

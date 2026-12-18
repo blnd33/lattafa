@@ -160,4 +160,6 @@ export const reports: Record<string, string> = {
   'rc.debt': 'زیادکرا بۆ قەرز',
   'rc.number': 'ژمارەی پسوولە',
   'rc.usd_received': 'دۆلاری وەرگیراو',
+  'rc.delegateBills': 'پسوولەی نوێنەران',
+  'rc.delegateUSD': 'نوێنەران ($)',
 }
